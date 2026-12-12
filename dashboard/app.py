@@ -1786,14 +1786,18 @@ def api_upload_resume():
 
     db.save_user(user)
 
-    # Keep a user-scoped semantic index in ChromaDB when configured.
+    # Index extracted skill summaries, never raw resume text, in ChromaDB.
     if resume_text.strip():
         try:
+            from a_jent.candidate_profiler import profile_candidate
             from a_jent.infrastructure import index_user_documents
-            index_user_documents(
-                uid, [resume_text], [f"resume:{res_id}"],
-                [{"kind": "resume", "resume_id": res_id, "filename": orig_filename}],
-            )
+            skill_summary = profile_candidate(resume_text)
+            skills_document = " ".join(getattr(skill_summary, "skills", []) or [])
+            if skills_document:
+                index_user_documents(
+                    uid, [skills_document], [f"resume-skills:{res_id}"],
+                    [{"kind": "resume_skill_summary", "resume_id": res_id}],
+                )
         except RuntimeError:
             app.logger.exception("Chroma indexing failed; standard matching remains available")
 
