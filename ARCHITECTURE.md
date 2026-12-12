@@ -79,8 +79,9 @@ The optional infrastructure now has concrete runtime adapters in
 Celery is deliberately opt-in: without `CELERY_ENABLED=true`, the current
 synchronous/threaded execution path is retained. When Celery is enabled but
 unavailable, the API returns 503 rather than silently claiming a task was
-queued. Redis lock fallback is process-local only when Redis is unavailable;
-deployments requiring multi-worker concurrency must keep Redis healthy.
+queued. When `REDIS_URL` is omitted, the application uses its process-local
+guard for single-process development. If Redis is configured but unavailable,
+new searches fail closed rather than dropping distributed coordination.
 
 Install the optional packages with `pip install -r requirements-architecture.txt`.
 For local service dependencies, start `docker compose -f docker-compose.infrastructure.yml up -d`.
