@@ -91,6 +91,7 @@ class TestAgentWorkflows:
         assert response.get_json()["status"] == "started"
         search.assert_called_once()
         assert search.call_args.args[0]["user_id"] == self.user["user_id"]
+        assert search.call_args.kwargs["allow_auto_apply"] is False
 
     def test_ai_chat_rejects_unauthenticated_session(self):
         client = app.test_client()
