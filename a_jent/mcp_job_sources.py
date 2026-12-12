@@ -65,9 +65,10 @@ def _company_slugs(provider: str) -> list[str]:
 
 def _tool_provider(tool: Any) -> str | None:
     name = str(getattr(tool, "name", "") or "").lower()
+    title = str(getattr(tool, "title", "") or "").lower()
     description = str(getattr(tool, "description", "") or "").lower()
     for provider in PROVIDERS:
-        if provider in name or provider in description:
+        if provider in name or provider in title or provider in description:
             return provider
     return None
 
@@ -93,7 +94,11 @@ def _build_tool_arguments(tool: Any, provider: str, query: str, location: str, s
         elif any(part in key for part in LOCATION_KEYS):
             args[raw_key] = location
         elif any(part in key for part in LIMIT_KEYS):
-            args[raw_key] = min(int(os.getenv("JOBS_MCP_RESULT_LIMIT", "50")), 100)
+            try:
+                result_limit = int(os.getenv("JOBS_MCP_RESULT_LIMIT", "50"))
+            except (TypeError, ValueError):
+                result_limit = 50
+            args[raw_key] = max(1, min(result_limit, 100))
         elif key in {"page", "offset"}:
             args[raw_key] = 1 if key == "page" else 0
         elif slug and any(part in key for part in BOARD_KEYS):
