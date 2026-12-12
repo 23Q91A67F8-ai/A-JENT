@@ -5,11 +5,9 @@ provider URL/bucket/path is not configured. No credentials are stored here.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
-from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
