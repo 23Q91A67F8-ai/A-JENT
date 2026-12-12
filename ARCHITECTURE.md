@@ -24,7 +24,7 @@ active workflows from optional deployment components.
 4. The browser sends POST /api/ai/discover with { "confirm": true } and the session CSRF token.
 5. The endpoint validates the session and confirmation, then delegates to the existing authenticated /api/start-search view.
 6. /api/start-search verifies that the user has a primary resume, enforces one active search per user, and uses its existing synchronous or background execution setting.
-7. job_search_agent.run_search_for_user executes the existing domain pipeline. Job acquisition, normalization, ranking/matching, deduplication, persistence, and configured notification delivery remain Python-owned.
+7. job_search_agent.run_search_for_user executes the existing domain pipeline. Job acquisition, normalization, ranking/matching, deduplication, persistence, and configured notification delivery remain Python-owned. The interactive dashboard path explicitly disables automatic applications.
 8. The dashboard reports that the search started; /api/search-status reports whether it is still running.
 
 ### B. Context-aware AI chat
@@ -57,7 +57,7 @@ Request:
 { "confirm": true }
 ```
 
-Delegates to the existing search workflow. Returns the established start-search response. Errors include 401 authentication_required, 400 confirmation_required, 400 when no usable resume exists, 409 when the user's search is already running, and 503 workflow_unavailable if the search route is not registered.
+Delegates to the existing search workflow. Configured job-match notifications may be sent; automatic application submission is explicitly disabled for this interactive path. Returns the established start-search response. Errors include 401 authentication_required, 400 confirmation_required, 400 when no usable resume exists, 409 when the user's search is already running, and 503 workflow_unavailable if the search route is not registered.
 
 ### GET/PUT /api/ai/preferences
 Authenticated. Supported values remain operation_mode=command and autonomy=controlled.
