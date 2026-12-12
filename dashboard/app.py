@@ -36,7 +36,20 @@ APPLIED_JOBS_FILE = BASE_DIR / "applied_jobs.json"
 SUBSCRIPTIONS_FILE = BASE_DIR / "subscriptions.json"
 DASHBOARD_DIR = Path(os.path.dirname(os.path.abspath(__file__)))
 
-ALLOWED_RESUME_EXTS = {".pdf", ".docx", ".doc"}
+ALLOWED_RESUME_EXTS = {".pdf", ".docx"}
+MAX_RESUME_UPLOAD_BYTES = int(os.environ.get("MAX_RESUME_UPLOAD_BYTES", str(10 * 1024 * 1024)))
+
+
+def _validate_resume_upload(filename: str, header: bytes) -> str | None:
+    """Validate the allowed resume extension and basic file signature."""
+    ext = Path(filename or "").suffix.lower()
+    if ext not in ALLOWED_RESUME_EXTS:
+        return "Unsupported file type. Upload a PDF or DOCX file."
+    if ext == ".pdf" and not header.startswith(b"%PDF-"):
+        return "The uploaded file does not have a valid PDF signature."
+    if ext == ".docx" and not header.startswith(b"PK\x03\x04"):
+        return "The uploaded file does not have a valid DOCX signature."
+    return None
 
 # ── Cashfree / Subscription config ───────────────────────────────────────────
 def _load_yaml_cfg() -> dict:
@@ -146,6 +159,7 @@ app.config.update(
     WTF_CSRF_TIME_LIMIT=None,
     WTF_CSRF_CHECK_DEFAULT=True,
     RATELIMIT_STORAGE_URI=RATELIMIT_STORAGE_URI,
+    MAX_CONTENT_LENGTH=MAX_RESUME_UPLOAD_BYTES,
     RATELIMIT_ENABLED=str(os.environ.get("RATELIMIT_ENABLED", "true")).lower() == "true",
     RATELIMIT_LOGIN_IP=os.environ.get("RATELIMIT_LOGIN_IP") or _gcfg("ratelimit_login_ip", "10/minute"),
     RATELIMIT_LOGIN_EMAIL=os.environ.get("RATELIMIT_LOGIN_EMAIL") or _gcfg("ratelimit_login_email", "5/minute"),
@@ -176,6 +190,11 @@ def handle_csrf_error(e):
 @app.errorhandler(RateLimitExceeded)
 def handle_rate_limit_exceeded(e):
     return jsonify({"error": "Too many requests. Please try again later."}), 429
+
+
+@app.errorhandler(413)
+def handle_request_too_large(e):
+    return jsonify({"error": "Upload is too large. Maximum request size is 10 MB."}), 413
 
 @app.after_request
 def inject_csrf_cookie(response):
@@ -1728,9 +1747,11 @@ def api_upload_resume():
         return jsonify({"error": "Empty filename"}), 400
 
     orig_filename = Path(f.filename).name
-    ext = Path(orig_filename).suffix.lower()
-    if ext not in ALLOWED_RESUME_EXTS:
-        return jsonify({"error": f"Unsupported file type '{ext}'. Use PDF or DOCX."}), 400
+    header = f.stream.read(8)
+    f.stream.seek(0)
+    validation_error = _validate_resume_upload(orig_filename, header)
+    if validation_error:
+        return jsonify({"error": validation_error}), 400
 
     uid = _get_current_user_id()
     user = _find_session_user()
