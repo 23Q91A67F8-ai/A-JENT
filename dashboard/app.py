@@ -1558,7 +1558,18 @@ def _sync_primary_resume_to_base_dir(primary_resume: dict):
         return
     file_path = primary_resume.get("file_path")
     if not file_path or not os.path.exists(file_path):
-        return
+        object_uri = primary_resume.get("object_storage_uri")
+        if not object_uri:
+            return
+        try:
+            from a_jent.infrastructure import download_object
+            stored_name = Path(object_uri.split("/", 3)[-1]).name or "resume.pdf"
+            restored_path = BASE_DIR / "uploads" / "restored" / f"{uuid.uuid4().hex}_{stored_name}"
+            file_path = download_object(object_uri, str(restored_path))
+            primary_resume["file_path"] = file_path
+        except RuntimeError:
+            app.logger.exception("Could not restore resume from object storage")
+            return
     ext = Path(file_path).suffix.lower()
     if ext not in ALLOWED_RESUME_EXTS:
         ext = ".pdf"
