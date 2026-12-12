@@ -24,7 +24,8 @@ jobs:
           pip install -r requirements-architecture.txt pytest
       - name: Run complete test suite
         env:
+          PYTHONPATH: ${{ github.workspace }}
           FLASK_ENV: testing
           SUBSCRIPTION_REQUIRED: "false"
           CELERY_ENABLED: "false"
-        run: pytest -q
+        run: python -m pytest -q
