@@ -208,6 +208,10 @@ from a_jent import role_recommender
 from a_jent import job_normalizer
 from a_jent import explainable_matcher
 
+# Register the separately maintained hybrid-agent API on the existing Flask app.
+from a_jent.architecture_api import register_architecture_routes
+register_architecture_routes(app)
+
 
 # ── Backfill existing subscribers into users.json on startup ─────────────────
 

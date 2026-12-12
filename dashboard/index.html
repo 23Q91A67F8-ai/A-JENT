@@ -499,6 +499,14 @@
     </main>
   </div>
 
+  <button id="ajent-ai-launcher" class="ajent-ai-launcher" type="button" aria-label="Open A-JENT AI assistant">✦ AI Assistant</button>
+  <aside id="ajent-ai-panel" class="ajent-ai-panel" aria-label="A-JENT AI assistant" hidden>
+    <header class="ajent-ai-header"><div><strong>A-JENT Assistant</strong><small>Hybrid agent · Llama 3.3</small></div><button id="ajent-ai-close" type="button" aria-label="Close assistant">×</button></header>
+    <div id="ajent-ai-messages" class="ajent-ai-messages" aria-live="polite"><div class="ajent-ai-message assistant">Hi! Ask me about job discovery, resume skills, matching, or match explanations.</div></div>
+    <div id="ajent-ai-status" class="ajent-ai-status">Checking AI service…</div>
+    <form id="ajent-ai-form" class="ajent-ai-form"><textarea id="ajent-ai-input" rows="2" maxlength="6000" placeholder="Ask A-JENT…" required></textarea><button type="submit">Send</button></form>
+  </aside>
+  <script src="/ai-chat.js" defer></script>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/dashboard.js" defer></script>
 </body>

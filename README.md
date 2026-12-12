@@ -229,3 +229,15 @@ a-jent/
 
 Runtime data, credentials, resumes, browser profiles, logs, uploads, and user
 records are excluded by `.gitignore`.
+
+
+## Hybrid Llama 3.3 AI architecture
+
+The controlled hybrid-agent API and dashboard chat assistant are described in
+[ARCHITECTURE.md](ARCHITECTURE.md). Configure `LLAMA_API_BASE_URL` and
+`LLAMA_API_KEY` to enable hosted Llama 3.3 responses. Optional Redis, Celery,
+ChromaDB, and S3-compatible adapters can be installed with
+`pip install -r requirements-architecture.txt`.
+
+The assistant uses the existing Flask session and CSRF protection. It is
+advisory-only and does not submit job applications or send notifications.
