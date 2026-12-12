@@ -118,6 +118,9 @@ def download_object(uri: str, destination_path: str) -> str:
     bucket, separator, key = bucket_and_key.partition("/")
     if not separator or not bucket or not key:
         raise ValueError("invalid_object_storage_uri")
+    configured_bucket = os.getenv("S3_BUCKET")
+    if not configured_bucket or bucket != configured_bucket:
+        raise ValueError("object_storage_bucket_mismatch")
     try:
         import boto3
         destination = Path(destination_path)
