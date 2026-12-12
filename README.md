@@ -15,128 +15,147 @@ It extracts resume text, calculates local TF-IDF cosine similarity, filters
 results by seniority and location, deduplicates previously seen listings, and
 delivers new matches through email, Zapier, Telegram, or Discord.
 
-## System Architecture — A-JENT Hybrid AI Job Discovery Platform
+## System Architecture — Six-Layer Hybrid Agent Architecture
 
-The diagram below is the end-to-end architecture. The existing Python job
-pipeline remains the deterministic execution layer. Llama 3.3 is the reasoning
-layer that plans, routes, interprets, and explains; it does not replace the
-TF-IDF/cosine scoring engine.
+This architecture follows the six-layer design: Presentation, Application,
+Hybrid Agent Intelligence, Domain Services, Data, and Infrastructure.
+The specialist agents coordinate domain services; deterministic Python
+components remain responsible for job acquisition, resume processing,
+ranking, matching, deduplication, and notifications. Llama 3.3 provides
+reasoning and orchestration rather than replacing the scoring engine.
 
 ```mermaid
 flowchart TB
-  U[User] --> UI[Flask Web Dashboard]
-  UI --> AUTH[Flask Session Authentication + CSRF]
-  UI --> UPLOAD[Resume Upload PDF / DOCX]
-  UI --> PREF[Search Preferences]
+  USER([User])
 
-  subgraph CLOUD["Cloud Application Runtime"]
-    API[Flask API Layer]
-    ORCH[Hybrid Agent Orchestrator]
-    PLAN[Task Planner + Agent Router]
-    LLAMA[Llama 3.3 70B<br/>Reasoning / Natural Language]
-    RESUME[Resume Parser<br/>PDF + DOCX]
-    SOURCES[Job Source Connectors]
-    NORMALIZE[Fetch + Normalize Listings]
-    MATCH[TF-IDF Vectorizer<br/>+ Cosine Similarity]
-    FILTER[Score + Seniority<br/>+ Location Filters]
-    DEDUPE[Seen-Job Check]
-    NOTIFY[Notification Dispatcher]
+  subgraph L1["1. PRESENTATION LAYER"]
+    direction LR
+    DASH[Flask Dashboard]
+    CHAT[AI Chat Interface]
+    PREF[User Preferences]
   end
 
-  AUTH --> API
-  UPLOAD --> API
+  subgraph L2["2. APPLICATION LAYER"]
+    direction TB
+    API[REST API Gateway]
+    PROFILE[Profile Manager]
+    AUTH[Authentication]
+    API --> PROFILE
+    API --> AUTH
+  end
+
+  subgraph L3["3. HYBRID AGENT INTELLIGENCE"]
+    direction TB
+    ORCH[Llama Orchestrator]
+    PLANNER[Task Planner]
+    ROUTER[Agent Router]
+    subgraph SPECIALISTS["Specialist Agents"]
+      direction LR
+      DISC[Discovery Agent]
+      EXPLAIN[Explanation Agent]
+      RESUME_AGENT[Resume Agent]
+      MATCH_AGENT[Matching Agent]
+    end
+    ORCH --> PLANNER --> ROUTER
+    ROUTER --> DISC
+    ROUTER --> EXPLAIN
+    ROUTER --> RESUME_AGENT
+    ROUTER --> MATCH_AGENT
+  end
+
+  subgraph L4["4. DOMAIN SERVICES"]
+    direction TB
+    subgraph CORE["Core Job and Resume Services"]
+      direction LR
+      ACQ[Job Acquisition]
+      RANK[Ranking Engine]
+      PROCESS[Resume Processor]
+      HYBRID[Hybrid Matching]
+    end
+    DEDUPE[Deduplication]
+    NOTIFY[Notification Service]
+    RANK --> DEDUPE
+    DEDUPE --> NOTIFY
+  end
+
+  subgraph L5["5. DATA LAYER"]
+    direction LR
+    OBJECT[(Object Storage)]
+    REDIS[(Redis)]
+    MONGO[(MongoDB)]
+    CHROMA[(ChromaDB)]
+  end
+
+  subgraph L6["6. INFRASTRUCTURE"]
+    direction LR
+    LLAMA_API[Cloud Llama 3.3 API]
+    CELERY[Celery Workers]
+    MONITOR[Monitoring and Logging]
+  end
+
+  USER --> DASH
+  USER --> CHAT
+  USER --> PREF
+  DASH --> API
+  CHAT --> API
   PREF --> API
+
   API --> ORCH
-  ORCH --> PLAN
-  PLAN <--> LLAMA
-  PLAN --> RESUME
-  PLAN --> SOURCES
-  PLAN --> MATCH
-  RESUME --> MATCH
+  PROFILE --> MONGO
+  AUTH --> MONGO
 
-  subgraph JOBS["Public Job Sources + ATS"]
-    REMOTE[RemoteOK / Arbeitnow]
-    JOBICY[Jobicy / Himalayas]
-    ATS[Greenhouse / Lever APIs]
-    OTHER[Other permitted public feeds]
-  end
+  DISC --> ACQ
+  EXPLAIN --> RANK
+  RESUME_AGENT --> PROCESS
+  MATCH_AGENT --> HYBRID
+  ACQ --> RANK
+  PROCESS --> HYBRID
+  RANK --> HYBRID
+  HYBRID --> DEDUPE
 
-  SOURCES --> REMOTE
-  SOURCES --> JOBICY
-  SOURCES --> ATS
-  SOURCES --> OTHER
-  REMOTE --> NORMALIZE
-  JOBICY --> NORMALIZE
-  ATS --> NORMALIZE
-  OTHER --> NORMALIZE
-  NORMALIZE --> MATCH
-  MATCH --> FILTER
-  FILTER --> DEDUPE
+  ACQ --> OBJECT
+  PROCESS --> OBJECT
+  DEDUPE <--> MONGO
+  RANK <--> REDIS
+  HYBRID <--> CHROMA
+  NOTIFY --> MONGO
 
-  subgraph DATA["Persistence Layer"]
-    DB[(MongoDB)]
-    LOCAL[(Local JSON State)]
-    SEEN[(Seen Jobs / Dedupe Store)]
-  end
-
-  AUTH <--> DB
-  API <--> DB
-  DEDUPE <--> SEEN
-  SEEN --> DB
-  SEEN -. fallback .-> LOCAL
-  FILTER --> DB
-
-  DEDUPE --> NOTIFY
-  subgraph CHANNELS["Notification Integrations"]
-    EMAIL[Email / Gmail]
-    ZAP[Zapier Webhook]
-    TG[Telegram Bot]
-    DISCORD[Discord Webhook]
-  end
-  NOTIFY --> EMAIL
-  NOTIFY --> ZAP
-  NOTIFY --> TG
-  NOTIFY --> DISCORD
-
-  DB --> UI
-  NOTIFY --> UI
-  LLAMA -. plans, explanations, summaries .-> API
+  ORCH <--> LLAMA_API
+  ACQ --> CELERY
+  PROCESS --> CELERY
+  CELERY --> MONITOR
+  API --> MONITOR
+  ORCH --> MONITOR
+  NOTIFY --> MONITOR
 ```
 
-### Architecture responsibilities
+### Layer responsibilities
 
 | Layer | Components | Responsibility |
 |---|---|---|
-| User interface | Flask dashboard, resume upload, preferences | Upload resume, configure search, review matched jobs |
-| Security/API | Flask routes, session authentication, CSRF | Authenticate users and validate requests |
-| Hybrid AI | Llama 3.3, orchestrator, task planner, agent router | Understand intent, plan tasks, route to specialist capabilities, explain results |
-| Resume intelligence | PDF/DOCX parser, text extraction | Convert the uploaded resume into searchable text |
-| Job ingestion | Public job-board connectors, Greenhouse/Lever ATS APIs | Fetch job listings from permitted sources |
-| Normalization | Listing normalizer | Convert source-specific responses into one common job format |
-| Matching | TF-IDF vectorizer, cosine similarity | Calculate deterministic resume-to-job relevance scores |
-| Decision filters | Score threshold, seniority, location | Keep only jobs matching configured preferences |
-| Deduplication | Seen-job persistence | Prevent repeated processing and notifications |
-| Storage | MongoDB, local JSON fallback | Store users, preferences, job records, and seen-job state |
-| Notifications | Email, Zapier, Telegram, Discord | Deliver newly matched opportunities |
+| 1. Presentation | Flask Dashboard, AI Chat Interface, User Preferences | User interaction, resume/job-search configuration, and match review |
+| 2. Application | REST API Gateway, Profile Manager, Authentication | Expose application APIs, manage user profiles, and enforce authentication |
+| 3. Hybrid Agent Intelligence | Llama Orchestrator, Task Planner, Agent Router, Discovery Agent, Explanation Agent, Resume Agent, Matching Agent | Interpret requests, plan work, and route tasks to specialist agents |
+| 4. Domain Services | Job Acquisition, Ranking Engine, Resume Processor, Hybrid Matching, Deduplication, Notification Service | Execute job ingestion, resume processing, deterministic ranking/matching, duplicate checks, and notifications |
+| 5. Data | Object Storage, Redis, MongoDB, ChromaDB | Store uploaded files, application records, cache/queue state, and optional vector data |
+| 6. Infrastructure | Cloud Llama 3.3 API, Celery Workers, Monitoring and Logging | Provide model inference, background execution, and operational observability |
 
-### End-to-end job matching workflow
+### End-to-end request flow
 
-1. The user signs in to the Flask dashboard and uploads a PDF or DOCX resume.
-2. The resume parser extracts text and prepares it for matching.
-3. Job connectors fetch listings from public job sources and supported ATS APIs.
-4. The normalizer maps every source response into a common job-listing structure.
-5. TF-IDF and cosine similarity calculate the resume-to-job relevance score.
-6. The filter stage applies score threshold, seniority, and location preferences.
-7. The deduplication stage checks MongoDB or local JSON state for previously seen jobs.
-8. New matches are saved and passed to the configured notification channels.
-9. The Flask dashboard displays matching jobs and agent activity.
+1. The user interacts through the Flask Dashboard, AI Chat Interface, or User Preferences.
+2. The REST API Gateway validates the request and invokes profile and authentication services as required.
+3. The Llama Orchestrator and Task Planner interpret the request; the Agent Router selects the relevant specialist agent.
+4. Specialist agents call domain services: Discovery uses Job Acquisition, Resume uses Resume Processor, Matching uses Hybrid Matching and Ranking Engine, and Explanation uses ranking/match results.
+5. Domain services read and write the appropriate data stores. Deduplication checks whether a listing has already been processed.
+6. New eligible matches are passed to Notification Service; background tasks run through Celery Workers.
+7. Monitoring and Logging capture application, agent, worker, and notification activity.
 
-### How Llama 3.3 fits the hybrid architecture
+### Hybrid AI execution boundary
 
-- **Llama 3.3:** interprets natural-language requests, helps plan and route tasks, and generates explanations and summaries.
-- **Python services:** perform resume parsing, API fetching, normalization, scoring, filtering, deduplication, persistence, and notifications.
-- **TF-IDF + cosine similarity:** remains the deterministic baseline scoring method; Llama does not invent or silently overwrite numeric match scores.
-- **Controlled autonomy:** the agent proposes and executes only the permitted application workflows; consequential actions remain behind explicit user control.
+- **Llama 3.3** handles natural-language interpretation, planning, routing, and explanations through the cloud model API.
+- **Python domain services** perform fetching, parsing, normalization, ranking, matching, deduplication, persistence, and notification delivery.
+- **Ranking and matching remain deterministic:** TF-IDF/cosine similarity and configured filters calculate the numeric match score; the language model does not invent or silently overwrite it.
+- **Controlled autonomy** keeps consequential actions within explicit application permissions and user settings.
 
 
 ## Feature Highlights
