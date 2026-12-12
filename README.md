@@ -466,3 +466,34 @@ pytest tests/test_agent_runtime.py
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the detailed technical design and
 [the pull request](https://github.com/23Q91A67F8-ai/A-JENT/pull/1) for the
 implementation changes.
+
+## Public job-platform MCP integration
+
+A-JENT can acquire listings from the supported public job platforms through
+Model Context Protocol (MCP) tools. The MCP adapter discovers tools from the
+configured server at runtime and only calls read-only job search/list tools
+for Remotive, Himalayas, Greenhouse, Lever, and Ashby. Tool results are
+normalized into A-JENT's existing job record format; Python still owns
+filtering, deduplication, TF-IDF/cosine scoring, persistence, and notifications.
+
+### Configure MCP (optional)
+
+1. Create or rotate your MCP provider API key in the provider dashboard.
+2. Copy .env.example to .env and set JOBS_MCP_ENABLED=true.
+3. Set JOBS_MCP_API_KEY locally in .env, or as a secret in your hosting
+   provider. Never commit the key or paste it into source files.
+4. Set JOBS_MCP_QUERY and JOBS_MCP_LOCATION for the search criteria.
+5. For Greenhouse, Lever, and Ashby company-board tools, provide comma-separated
+   company slugs in the matching JOBS_MCP_*_COMPANY_SLUGS variable.
+6. Restart A-JENT and check /api/ai/health for the non-secret MCP configuration
+   status.
+
+When JOBS_MCP_ENABLED=true, A-JENT uses MCP for the supported five providers
+instead of calling their legacy direct HTTP adapters. If MCP is disabled, the
+existing local source adapters remain available. The MCP integration sends only
+the configured generic job query/location; it does not send resume text,
+account identifiers, or passwords to the MCP provider.
+
+The provider's available tools and rate limits can change. A provider is only
+considered connected after its tools are discovered and a live search succeeds.
+JOBS_MCP_ENABLED=true alone does not prove a working provider connection.
