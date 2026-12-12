@@ -15,6 +15,10 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 
+def redis_available() -> bool:
+    return _redis_client() is not None
+
+
 def _redis_client():
     url = os.getenv("REDIS_URL")
     if not url:
