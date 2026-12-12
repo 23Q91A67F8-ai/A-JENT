@@ -109,6 +109,29 @@ def upload_object(file_path: str, key: str, content_type: str | None = None) -> 
         raise RuntimeError("object_storage_upload_failed") from exc
 
 
+def download_object(uri: str, destination_path: str) -> str:
+    """Restore an S3 object to a local compatibility path."""
+    if not uri or not uri.startswith("s3://"):
+        raise ValueError("invalid_object_storage_uri")
+    bucket_and_key = uri[5:]
+    bucket, separator, key = bucket_and_key.partition("/")
+    if not separator or not bucket or not key:
+        raise ValueError("invalid_object_storage_uri")
+    try:
+        import boto3
+        destination = Path(destination_path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        boto3.client(
+            "s3",
+            endpoint_url=os.getenv("S3_ENDPOINT_URL") or None,
+            region_name=os.getenv("AWS_REGION", "us-east-1"),
+        ).download_file(bucket, key, str(destination))
+        return str(destination)
+    except Exception as exc:
+        log.exception("S3 download failed for %s: %s", uri, exc)
+        raise RuntimeError("object_storage_download_failed") from exc
+
+
 def _vectorize(texts: list[str]) -> list[list[float]]:
     # Stable, local embeddings avoid external model downloads and API calls.
     from sklearn.feature_extraction.text import HashingVectorizer
