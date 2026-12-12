@@ -4,8 +4,9 @@ from a_jent import infrastructure
 
 def test_optional_adapters_fall_back_without_provider_configuration(monkeypatch, tmp_path):
     for name in (
-        "REDIS_URL", "S3_BUCKET", "S3_ENDPOINT_URL", "CHROMA_PERSIST_DIR",
-        "CELERY_BROKER_URL", "CELERY_RESULT_BACKEND",
+        "REDIS_URL", "S3_BUCKET", "S3_ENDPOINT_URL", "CHROMA_HOST",
+        "CHROMA_PORT", "CHROMA_PERSIST_DIR", "CELERY_BROKER_URL",
+        "CELERY_RESULT_BACKEND",
     ):
         monkeypatch.delenv(name, raising=False)
 
