@@ -2115,6 +2115,14 @@ def api_start_search():
         }), 400
 
     uid = user.get("user_id") or user.get("email")
+    celery_enabled = str(os.getenv("CELERY_ENABLED", "false")).lower() == "true"
+    if celery_enabled:
+        from a_jent.infrastructure import redis_available
+        if not redis_available():
+            return jsonify({
+                "success": False, "status": "infrastructure_unavailable",
+                "message": "Redis is required for distributed Celery search coordination.",
+            }), 503
     from a_jent.infrastructure import acquire_lock, release_lock
     lock_key = f"a_jent:search:{uid}"
     lock_token = uuid.uuid4().hex
@@ -2136,7 +2144,7 @@ def api_start_search():
         _active_searches.add(uid)
 
     dry_run = app.config.get("AGENT_DRY_RUN", False)
-    if str(os.getenv("CELERY_ENABLED", "false")).lower() == "true":
+    if celery_enabled:
         try:
             from celery_app import celery_app
             if celery_app:
