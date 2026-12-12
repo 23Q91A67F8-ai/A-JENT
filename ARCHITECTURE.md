@@ -76,6 +76,7 @@ workflow until deployed and health-checked.
 
 - Command operation mode and controlled autonomy are the supported settings.
 - Discovery requires a separate explicit user confirmation.
+- Interactive dashboard searches explicitly disable auto-apply, even if the global auto-apply setting is enabled; applying to jobs remains a separate user-controlled workflow.
 - Existing session authentication, per-user concurrency guard, resume validation, and CSRF middleware remain authoritative.
 - Only allowlisted summaries for the authenticated user are sent to hosted Llama; no raw resume text, credentials, or session identifiers are sent.
 - TF-IDF/cosine and explainable matching scores are calculated by Python, never invented or overwritten by Llama.
