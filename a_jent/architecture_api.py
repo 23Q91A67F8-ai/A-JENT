@@ -33,7 +33,7 @@ def _as_list(value, limit: int) -> list:
     return [str(item)[:120] for item in value if item][:limit]
 
 
-def _build_agent_context(user_id: str) -> dict:
+def _build_agent_context(user_id: str, query: str = "") -> dict:
     """Build small, user-scoped summaries for Llama; never forward raw user records."""
     users = db.load_users() or {}
     user = next(
@@ -92,6 +92,20 @@ def _build_agent_context(user_id: str) -> dict:
     context = {}
     if resume_summary:
         context["resume_summary"] = resume_summary
+        if query:
+            try:
+                from a_jent.infrastructure import query_user_documents
+                retrieved = query_user_documents(user_id, query, limit=2)
+                if retrieved:
+                    context["semantic_context"] = [
+                        {
+                            "content": str(item.get("document") or "")[:500],
+                            "kind": str((item.get("metadata") or {}).get("kind") or "profile"),
+                        }
+                        for item in retrieved
+                    ]
+            except Exception:
+                current_app.logger.exception("Chroma semantic retrieval failed")
     if job_summaries:
         context["jobs"] = job_summaries
         context["match_results"] = job_summaries
@@ -130,7 +144,7 @@ def ai_chat():
     if not message or len(message) > 6000:
         return jsonify({"success": False, "error": "message_required_or_too_long"}), 400
     try:
-        context = _build_agent_context(user_id)
+        context = _build_agent_context(user_id, message)
         result = router.run(message, context=context)
         save_conversation(user_id, message, result.answer)
         return jsonify({

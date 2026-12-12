@@ -62,15 +62,36 @@ Delegates to the existing search workflow. Configured job-match notifications ma
 ### GET/PUT /api/ai/preferences
 Authenticated. Supported values remain operation_mode=command and autonomy=controlled.
 
-## Configuration and optional infrastructure
+## Infrastructure integration
+
+The optional infrastructure now has concrete runtime adapters in
+`a_jent/infrastructure.py` and health is exposed through
+`GET /api/ai/health`.
+
+| Provider | Runtime integration | Enablement |
+|---|---|---|
+| Redis | JSON cache helpers and a per-user distributed search lock (SET NX + expiry; compare-and-delete release). | Set `REDIS_URL`. |
+| Celery | `a_jent.run_user_job_search` executes the existing Python search pipeline in a worker; the API queues jobs only when explicitly enabled. | Set `CELERY_ENABLED=true` and `CELERY_BROKER_URL` (or `REDIS_URL`), then run `celery -A celery_app.celery_app worker --loglevel=INFO`. |
+| ChromaDB | Persistent per-user vector collection. Resume upload indexes extracted skill summaries using local scikit-learn hashing vectors; chat retrieves only user-scoped skill-summary documents, never raw resume text. | Set `CHROMA_HOST` and `CHROMA_PORT` for the shared Chroma service (recommended), or `CHROMA_PERSIST_DIR` for single-process embedded mode. |
+| S3-compatible storage | Resume upload copies the file to the configured bucket under a user-scoped object key and records its URI in resume metadata. Local file copy remains for existing parser/auto-apply compatibility. | Set `S3_BUCKET`, AWS credentials, and optional `S3_ENDPOINT_URL` (MinIO). |
+| MongoDB | Existing `db.py` persistence plus agent conversation storage; included in health output. | Set `MONGODB_URI`. |
+
+Celery is deliberately opt-in: without `CELERY_ENABLED=true`, the current
+synchronous/threaded execution path is retained. When Celery is enabled but
+unavailable, the API returns 503 rather than silently claiming a task was
+queued. When `REDIS_URL` is omitted, the application uses its process-local
+guard for single-process development. If Redis is configured but unavailable,
+new searches fail closed rather than dropping distributed coordination.
+
+Install the optional packages with `pip install -r requirements-architecture.txt`.
+For local service dependencies, start `docker compose -f docker-compose.infrastructure.yml up -d`.
+Copy `env.example` to `.env`, set secrets locally, and never commit that file.
+The application process and Celery worker use the same Chroma service endpoint
+and collection; the Compose stack persists Chroma data in a named volume.
 
 Set LLAMA_API_BASE_URL, LLAMA_API_KEY, and optionally LLAMA_MODEL
 (default llama-3.3-70b-versatile). Keep credentials in environment
 variables or a secret manager, never in source control.
-
-Redis, Celery, ChromaDB, and S3-compatible object storage are optional adapters.
-They are not represented as active dependencies of the integrated discovery
-workflow until deployed and health-checked.
 
 ## Safety boundaries
 

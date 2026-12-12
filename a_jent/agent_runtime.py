@@ -67,7 +67,7 @@ class TaskPlanner:
 class AgentRouter:
     """Routes user questions to a specialist prompt and optional hosted Llama."""
 
-    CONTEXT_KEYS = {"jobs", "resume_summary", "match_results", "profile_summary"}
+    CONTEXT_KEYS = {"jobs", "resume_summary", "match_results", "profile_summary", "semantic_context"}
 
     def __init__(self):
         self.client = LlamaClient()
