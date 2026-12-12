@@ -117,14 +117,25 @@ def _vectorize(texts: list[str]) -> list[list[float]]:
     return matrix.toarray().astype(float).tolist()
 
 
+def _chroma_client():
+    import chromadb
+    host = os.getenv("CHROMA_HOST")
+    if host:
+        return chromadb.HttpClient(
+            host=host,
+            port=int(os.getenv("CHROMA_PORT", "8000")),
+            ssl=str(os.getenv("CHROMA_SSL", "false")).lower() == "true",
+        )
+    path = os.getenv("CHROMA_PERSIST_DIR")
+    return chromadb.PersistentClient(path=path) if path else None
+
+
 def index_user_documents(user_id: str, documents: list[str], ids: list[str],
                          metadatas: list[dict] | None = None) -> bool:
-    path = os.getenv("CHROMA_PERSIST_DIR")
-    if not path or not documents:
+    if not (os.getenv("CHROMA_HOST") or os.getenv("CHROMA_PERSIST_DIR")) or not documents:
         return False
     try:
-        import chromadb
-        client = chromadb.PersistentClient(path=path)
+        client = _chroma_client()
         collection = client.get_or_create_collection(
             name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context"),
             metadata={"hnsw:space": "cosine"},
@@ -146,19 +157,20 @@ def index_user_documents(user_id: str, documents: list[str], ids: list[str],
 
 
 def query_user_documents(user_id: str, query: str, limit: int = 5) -> list[dict]:
-    path = os.getenv("CHROMA_PERSIST_DIR")
-    if not path or not query.strip():
+    if not (os.getenv("CHROMA_HOST") or os.getenv("CHROMA_PERSIST_DIR")) or not query.strip():
         return []
     try:
-        import chromadb
-        client = chromadb.PersistentClient(path=path)
+        client = _chroma_client()
         collection = client.get_or_create_collection(
             name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context"),
             metadata={"hnsw:space": "cosine"},
         )
+        count = collection.count()
+        if count == 0:
+            return []
         result = collection.query(
             query_embeddings=_vectorize([query]),
-            n_results=max(1, min(int(limit), 10)),
+            n_results=min(max(1, min(int(limit), 10)), count),
             where={"user_id": user_id},
             include=["documents", "metadatas", "distances"],
         )
@@ -189,10 +201,9 @@ def service_health() -> dict:
                 status["celery"] = "unavailable"
         except Exception:
             status["celery"] = "unavailable"
-    if os.getenv("CHROMA_PERSIST_DIR"):
+    if os.getenv("CHROMA_HOST") or os.getenv("CHROMA_PERSIST_DIR"):
         try:
-            import chromadb
-            chromadb.PersistentClient(path=os.getenv("CHROMA_PERSIST_DIR"))
+            _chroma_client()
             status["chromadb"] = "ready"
         except Exception:
             status["chromadb"] = "unavailable"
