@@ -1,0 +1,195 @@
+"""Optional production adapters used by the Flask app and Celery workers.
+
+All providers are lazy-loaded. Local JSON/files remain the fallback when a
+provider URL/bucket/path is not configured. No credentials are stored here.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+
+def _redis_client():
+    url = os.getenv("REDIS_URL")
+    if not url:
+        return None
+    try:
+        import redis
+        client = redis.Redis.from_url(url, decode_responses=True, socket_connect_timeout=1)
+        client.ping()
+        return client
+    except Exception as exc:
+        log.warning("Redis unavailable: %s", exc)
+        return None
+
+
+def cache_get(key: str):
+    client = _redis_client()
+    if not client:
+        return None
+    try:
+        value = client.get(key)
+        return json.loads(value) if value else None
+    except Exception as exc:
+        log.warning("Redis cache read failed: %s", exc)
+        return None
+
+
+def cache_set(key: str, value: Any, ttl_seconds: int = 300) -> bool:
+    client = _redis_client()
+    if not client:
+        return False
+    try:
+        client.setex(key, ttl_seconds, json.dumps(value, default=str))
+        return True
+    except Exception as exc:
+        log.warning("Redis cache write failed: %s", exc)
+        return False
+
+
+def acquire_lock(key: str, token: str, ttl_seconds: int = 3600) -> bool:
+    client = _redis_client()
+    if not client:
+        return True  # in-process guard remains authoritative in local mode
+    try:
+        return bool(client.set(key, token, nx=True, ex=ttl_seconds))
+    except Exception as exc:
+        log.warning("Redis lock unavailable; using process-local guard: %s", exc)
+        return True
+
+
+def release_lock(key: str, token: str) -> None:
+    client = _redis_client()
+    if not client:
+        return
+    try:
+        client.eval(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            1, key, token,
+        )
+    except Exception as exc:
+        log.warning("Redis lock release failed: %s", exc)
+
+
+def upload_object(file_path: str, key: str, content_type: str | None = None) -> str | None:
+    bucket = os.getenv("S3_BUCKET")
+    if not bucket:
+        return None
+    try:
+        import boto3
+        client = boto3.client(
+            "s3",
+            endpoint_url=os.getenv("S3_ENDPOINT_URL") or None,
+            region_name=os.getenv("AWS_REGION", "us-east-1"),
+        )
+        extra = {"ContentType": content_type} if content_type else {}
+        client.upload_file(file_path, bucket, key, ExtraArgs=extra)
+        return f"s3://{bucket}/{key}"
+    except Exception as exc:
+        log.exception("S3 upload failed for %s: %s", key, exc)
+        raise RuntimeError("object_storage_upload_failed") from exc
+
+
+def _vectorize(texts: list[str]) -> list[list[float]]:
+    # Stable, local embeddings avoid external model downloads and API calls.
+    from sklearn.feature_extraction.text import HashingVectorizer
+    vectorizer = HashingVectorizer(n_features=384, alternate_sign=False, norm="l2")
+    matrix = vectorizer.transform(texts)
+    return matrix.toarray().astype(float).tolist()
+
+
+def index_user_documents(user_id: str, documents: list[str], ids: list[str],
+                         metadatas: list[dict] | None = None) -> bool:
+    path = os.getenv("CHROMA_PERSIST_DIR")
+    if not path or not documents:
+        return False
+    try:
+        import chromadb
+        client = chromadb.PersistentClient(path=path)
+        collection = client.get_or_create_collection(
+            name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context"),
+            metadata={"hnsw:space": "cosine"},
+        )
+        clean_meta = []
+        for item in (metadatas or [{} for _ in documents]):
+            clean_meta.append({k: v for k, v in item.items()
+                               if isinstance(v, (str, int, float, bool))})
+        collection.upsert(
+            ids=ids,
+            documents=documents,
+            embeddings=_vectorize(documents),
+            metadatas=[{"user_id": user_id, **m} for m in clean_meta],
+        )
+        return True
+    except Exception as exc:
+        log.exception("Chroma indexing failed: %s", exc)
+        raise RuntimeError("vector_index_write_failed") from exc
+
+
+def query_user_documents(user_id: str, query: str, limit: int = 5) -> list[dict]:
+    path = os.getenv("CHROMA_PERSIST_DIR")
+    if not path or not query.strip():
+        return []
+    try:
+        import chromadb
+        client = chromadb.PersistentClient(path=path)
+        collection = client.get_or_create_collection(
+            name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context"),
+            metadata={"hnsw:space": "cosine"},
+        )
+        result = collection.query(
+            query_embeddings=_vectorize([query]),
+            n_results=max(1, min(int(limit), 10)),
+            where={"user_id": user_id},
+            include=["documents", "metadatas", "distances"],
+        )
+        docs = result.get("documents", [[]])[0]
+        metas = result.get("metadatas", [[]])[0]
+        distances = result.get("distances", [[]])[0]
+        return [
+            {"document": doc, "metadata": meta or {}, "distance": distances[i]}
+            for i, (doc, meta) in enumerate(zip(docs, metas))
+        ]
+    except Exception as exc:
+        log.exception("Chroma query failed: %s", exc)
+        return []
+
+
+def service_health() -> dict:
+    status = {"redis": "disabled", "celery": "disabled", "chromadb": "disabled",
+              "object_storage": "disabled"}
+    if os.getenv("REDIS_URL"):
+        status["redis"] = "ready" if _redis_client() else "unavailable"
+    if os.getenv("CELERY_BROKER_URL") or os.getenv("REDIS_URL"):
+        try:
+            from celery_app import celery_app
+            if celery_app:
+                inspector = celery_app.control.inspect(timeout=1)
+                status["celery"] = "ready" if inspector.ping() else "unavailable"
+            else:
+                status["celery"] = "unavailable"
+        except Exception:
+            status["celery"] = "unavailable"
+    if os.getenv("CHROMA_PERSIST_DIR"):
+        try:
+            import chromadb
+            chromadb.PersistentClient(path=os.getenv("CHROMA_PERSIST_DIR"))
+            status["chromadb"] = "ready"
+        except Exception:
+            status["chromadb"] = "unavailable"
+    if os.getenv("S3_BUCKET"):
+        try:
+            import boto3
+            boto3.client("s3", endpoint_url=os.getenv("S3_ENDPOINT_URL") or None,
+                         region_name=os.getenv("AWS_REGION", "us-east-1")).head_bucket(
+                             Bucket=os.getenv("S3_BUCKET"))
+            status["object_storage"] = "ready"
+        except Exception:
+            status["object_storage"] = "unavailable"
+    return status
