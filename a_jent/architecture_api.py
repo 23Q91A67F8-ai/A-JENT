@@ -6,6 +6,7 @@ from flask import Blueprint, current_app, jsonify, request, session
 import db
 from a_jent.agent_runtime import router
 from a_jent.storage import health as storage_health, save_conversation
+from a_jent.mcp_job_sources import mcp_status
 
 bp = Blueprint("architecture_api", __name__, url_prefix="/api/ai")
 
@@ -129,6 +130,7 @@ def ai_health():
         "runtime": "cloud",
         "llm_configured": router.client.configured,
         "services": storage_health(),
+        "job_platform_mcp": mcp_status(),
         "agents": ["discovery", "resume", "matching", "explanation"],
         "workflows": {"job_discovery": "POST /api/ai/discover"},
     })
