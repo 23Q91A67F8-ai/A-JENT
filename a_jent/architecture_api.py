@@ -11,8 +11,26 @@ bp = Blueprint("architecture_api", __name__, url_prefix="/api/ai")
 
 
 def _user_id():
-    """Return identity exclusively from the authenticated Flask session."""
-    return session.get("user_id")
+    """Return a session identity only when its account still exists."""
+    user_id = session.get("user_id")
+    if not user_id:
+        return None
+    users = db.load_users() or {}
+    if any(
+        isinstance(record, dict) and record.get("user_id") == user_id
+        for record in users.values()
+    ):
+        return user_id
+    return None
+
+
+def _as_list(value, limit: int) -> list:
+    """Normalize profile fields without turning strings into character lists."""
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple, set)):
+        return []
+    return [str(item)[:120] for item in value if item][:limit]
 
 
 def _build_agent_context(user_id: str) -> dict:
@@ -48,10 +66,16 @@ def _build_agent_context(user_id: str) -> dict:
         }
 
     seen = db.load_seen(user_id=user_id) or {}
+    def _score(info):
+        try:
+            return float(info.get("score") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
     ranked = sorted(
         ((str(job_id), info) for job_id, info in seen.items()
          if isinstance(info, dict) and info.get("title")),
-        key=lambda item: float(item[1].get("score") or 0),
+        key=lambda item: _score(item[1]),
         reverse=True,
     )[:5]
     job_summaries = [
@@ -60,7 +84,7 @@ def _build_agent_context(user_id: str) -> dict:
             "company": str(info.get("company") or "")[:120],
             "location": str(info.get("location") or "")[:120],
             "source": str(info.get("source") or "")[:80],
-            "score": round(float(info.get("score") or 0), 4),
+            "score": round(_score(info), 4),
         }
         for _, info in ranked
     ]
@@ -72,10 +96,10 @@ def _build_agent_context(user_id: str) -> dict:
         context["jobs"] = job_summaries
         context["match_results"] = job_summaries
     profile_summary = {
-        "target_roles": list(profile.get("target_roles") or [])[:10],
+        "target_roles": _as_list(profile.get("target_roles"), 10),
         "location": str(profile.get("location") or "")[:120],
         "headline": str(profile.get("headline") or "")[:160],
-        "skills": list(profile.get("skills") or [])[:30],
+        "skills": _as_list(profile.get("skills"), 30),
     }
     if any(profile_summary.values()):
         context["profile_summary"] = profile_summary
