@@ -54,6 +54,6 @@ if Celery and broker:
         except Exception as exc:
             raise self.retry(exc=exc, countdown=30 * (self.request.retries + 1))
         finally:
-            if lock_token:
+            if lock_token and self.request.retries >= self.max_retries:
                 from a_jent.infrastructure import release_lock
                 release_lock(f"a_jent:search:{user_id}", lock_token)
