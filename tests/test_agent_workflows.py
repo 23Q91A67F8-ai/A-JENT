@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import uuid
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import db
 from dashboard.app import app, limiter
@@ -76,11 +76,12 @@ class TestAgentWorkflows:
         assert "password" not in context
 
     def test_discovery_requires_explicit_confirmation(self):
-        with patch("dashboard.app.job_search_agent.run_search_for_user") as search:
+        search_view = MagicMock()
+        with patch.dict(app.view_functions, {"api_start_search": search_view}):
             response = self.client.post("/api/ai/discover", json={"confirm": False})
         assert response.status_code == 400
         assert response.get_json()["error"] == "confirmation_required"
-        search.assert_not_called()
+        search_view.assert_not_called()
 
     def test_confirmed_discovery_delegates_to_existing_search_pipeline(self):
         with patch("job_search_agent.run_search_for_user") as search:
