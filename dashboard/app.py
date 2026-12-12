@@ -2102,7 +2102,7 @@ def api_start_search():
         try:
             import job_search_agent
             dry_run = app.config.get("AGENT_DRY_RUN", False)
-            job_search_agent.run_search_for_user(user, dry_run=dry_run)
+            job_search_agent.run_search_for_user(user, dry_run=dry_run, allow_auto_apply=False)
         except Exception as e:
             app.logger.error(f"[StartSearch] Error running search for {uid}: {e}", exc_info=True)
         finally:
