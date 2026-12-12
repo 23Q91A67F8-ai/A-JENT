@@ -64,6 +64,17 @@ def acquire_lock(key: str, token: str, ttl_seconds: int = 3600) -> bool:
         return True
 
 
+def lock_exists(key: str) -> bool:
+    client = _redis_client()
+    if not client:
+        return False
+    try:
+        return bool(client.exists(key))
+    except Exception as exc:
+        log.warning("Redis lock status failed: %s", exc)
+        return False
+
+
 def release_lock(key: str, token: str) -> None:
     client = _redis_client()
     if not client:
