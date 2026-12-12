@@ -1,90 +1,82 @@
 # A-JENT Six-Layer Hybrid Architecture
 
-This document describes the architecture as implemented today and distinguishes
-optional deployment components from services that are actually connected.
+This document describes the architecture as implemented and distinguishes
+active workflows from optional deployment components.
 
 ## Six-layer design
 
-| Layer | Components | Current implementation |
+| Layer | Components | Implementation and interface |
 |---|---|---|
-| 1. Presentation | Flask dashboard, AI Agent view, user preferences | Existing dashboard in `dashboard/`; AI chat API is available at `/api/ai/chat`. |
-| 2. Application | Flask routes, session identity, CSRF, validation | Existing `dashboard/app.py` registers `a_jent.architecture_api`; the global Flask-WTF CSRF middleware protects state-changing requests. |
-| 3. Hybrid Agent Intelligence | Llama 3.3 orchestrator, deterministic task planner, specialist routing | `a_jent/agent_runtime.py` routes discovery, resume, matching, explanation, and general chat. The chat path is advisory and does not execute job-search side effects. |
-| 4. Domain Services | Source acquisition, resume extraction, TF-IDF ranking, normalization, filtering, deduplication, notifications | Existing modules remain authoritative: `job_sources`, `resume_parser`, `job_matcher`, `job_normalizer`, `job_filter`, `db`, and `notifications`. They are not replaced by the LLM. |
-| 5. Data | MongoDB and JSON fallback; optional Redis, ChromaDB, object storage | MongoDB/JSON are the existing persistence path. Redis, ChromaDB, and S3-compatible storage are optional adapters and must be configured separately. |
-| 6. Infrastructure | Cloud Llama 3.3 API, Flask runtime, optional Celery workers, monitoring | Hosted Llama is accessed through the OpenAI-compatible client in `a_jent/llm_client.py`. Celery and external observability are optional, not prerequisites for local execution. |
+| 1. Presentation | Flask dashboard, AI chat, preferences | dashboard/; dashboard/ai-chat.js calls the AI API and renders a confirmation action for discovery. |
+| 2. Application | Flask API, session identity, CSRF, validation | dashboard/app.py registers a_jent.architecture_api; state-changing routes use Flask-WTF CSRF and session identity. |
+| 3. Hybrid Agent Intelligence | Llama 3.3, task planner, agent router | a_jent/agent_runtime.py routes requests. /api/ai/chat receives bounded user-scoped summaries; Llama explains and plans but does not calculate scores or perform side effects. |
+| 4. Domain Services | Job sources, resume parser, matching, filtering, normalization, deduplication, notifications | Confirmed discovery delegates to the existing /api/start-search implementation and job_search_agent.run_search_for_user, which owns source fetching, resume-based scoring, persistence, and configured notifications. |
+| 5. Data | User resumes/profiles, seen/saved/applied jobs, MongoDB/JSON | db.py is the persistence boundary. The AI context builder reads only the signed-in user's profile and seen-job records and forwards a limited summary, never credentials or the full user document. |
+| 6. Infrastructure | Flask runtime, hosted Llama, optional workers/adapters | a_jent/llm_client.py calls the configured OpenAI-compatible Llama endpoint. Thread-based background search is the current dashboard execution path; Celery, Redis, ChromaDB, and S3 remain optional and are not required by this workflow. |
 
-## Request and execution flow
+## Integrated request workflows
 
-1. A signed-in user interacts with the Flask dashboard.
-2. The browser calls the Flask application API. Session identity is read from
-   the server-side session; a client-supplied user ID is not trusted.
-3. `TaskPlanner` selects a specialist route deterministically.
-4. `AgentRouter` builds a bounded prompt and calls the configured hosted
-   Llama 3.3 endpoint when credentials are present.
-5. The LLM may interpret and explain; it cannot invent listings, resume facts,
-   match scores, or completed actions.
-6. Existing Python domain services continue to own job acquisition, parsing,
-   normalization, TF-IDF/cosine scoring, filters, deduplication, persistence,
-   and notification delivery.
-7. Conversation persistence is best-effort; chat remains available when the
-   optional database connection is unavailable.
+### A. AI-assisted job discovery
 
-## Implemented API contracts
+1. The user submits a natural-language request in the dashboard chat.
+2. TaskPlanner classifies it as discovery. The chat response remains advisory and does not start work.
+3. The dashboard displays a confirmation action. No discovery side effect occurs until the user clicks it.
+4. The browser sends POST /api/ai/discover with { "confirm": true } and the session CSRF token.
+5. The endpoint validates the session and confirmation, then delegates to the existing authenticated /api/start-search view.
+6. /api/start-search verifies that the user has a primary resume, enforces one active search per user, and uses its existing synchronous or background execution setting.
+7. job_search_agent.run_search_for_user executes the existing domain pipeline. Job acquisition, normalization, ranking/matching, deduplication, persistence, and configured notification delivery remain Python-owned.
+8. The dashboard reports that the search started; /api/search-status reports whether it is still running.
 
-### `GET /api/ai/health`
+### B. Context-aware AI chat
 
-Returns model configuration, agent names, and optional adapter health. It
-never returns provider credentials.
+1. The authenticated /api/ai/chat route obtains the user ID only from the Flask session.
+2. _build_agent_context reads that user's primary resume summary, profile preferences, and up to five highest-scoring seen jobs.
+3. Only the allowlisted resume_summary, profile_summary, jobs, and match_results fields are sent to AgentRouter; raw resume text, passwords, tokens, session IDs, and arbitrary user fields are excluded.
+4. Llama 3.3 generates explanations from supplied evidence. Python remains authoritative for numeric scores and workflow execution.
 
-### `POST /api/ai/chat`
+## API contracts
 
-Requires an authenticated Flask session and a valid CSRF token.
+### GET /api/ai/health
+Returns model configuration, service health, available agents, and the discovery workflow route. Never returns provider credentials.
+
+### POST /api/ai/chat
+Requires an authenticated Flask session and valid CSRF token.
 
 Request:
-
 ```json
-{ "message": "Explain how A-JENT matches jobs to my resume" }
+{ "message": "Find entry-level Python jobs" }
 ```
 
-Success includes `agent`, `answer`, the deterministic `plan`, and whether
-Llama is configured. The planner marks discovery requests as requiring
-confirmation; chat itself remains advisory and does not fetch listings.
+Returns agent, answer, deterministic plan, llm_configured, and the names of context fields attached. Discovery responses are advisory and require a separate confirmation call.
 
-Errors: `401 authentication_required`, `400 message_required_or_too_long`,
-`500 agent_execution_failed`.
+### POST /api/ai/discover
+Requires an authenticated session, valid CSRF token, and explicit confirmation.
 
-### `GET/PUT /api/ai/preferences`
+Request:
+```json
+{ "confirm": true }
+```
 
-Authenticated. The current supported values are
-`operation_mode=command` and `autonomy=controlled`. Other values return
-`400 unsupported_preference`.
+Delegates to the existing search workflow. Returns the established start-search response. Errors include 401 authentication_required, 400 confirmation_required, 400 when no usable resume exists, 409 when the user's search is already running, and 503 workflow_unavailable if the search route is not registered.
 
-## Configuration
+### GET/PUT /api/ai/preferences
+Authenticated. Supported values remain operation_mode=command and autonomy=controlled.
 
-Set `LLAMA_API_BASE_URL`, `LLAMA_API_KEY`, and optionally `LLAMA_MODEL`
-(default `llama-3.3-70b-versatile`). Keep credentials in environment
+## Configuration and optional infrastructure
+
+Set LLAMA_API_BASE_URL, LLAMA_API_KEY, and optionally LLAMA_MODEL
+(default llama-3.3-70b-versatile). Keep credentials in environment
 variables or a secret manager, never in source control.
 
-Optional adapters:
-
-- `REDIS_URL` for shared cache/rate-limit infrastructure.
-- `CELERY_BROKER_URL` and `CELERY_RESULT_BACKEND` for background workers.
-- `CHROMA_PERSIST_DIR` for a future vector-retrieval integration.
-- `S3_BUCKET` and AWS credentials for object storage.
-
-These integrations are not required by the current local application and
-should not be described as active until deployed and health-checked.
+Redis, Celery, ChromaDB, and S3-compatible object storage are optional adapters.
+They are not represented as active dependencies of the integrated discovery
+workflow until deployed and health-checked.
 
 ## Safety boundaries
 
 - Command operation mode and controlled autonomy are the supported settings.
-- Chat is advisory-only. It does not submit applications, send notifications,
-  or modify profiles.
-- Existing session authentication and CSRF protection remain in force.
-- Only allowlisted domain summaries may be passed into the hosted model;
-  session identifiers, credentials, and arbitrary request context are excluded.
-- TF-IDF/cosine scores are computed by Python and are never generated or
-  overwritten by Llama.
-- Any future action endpoint must require explicit confirmation, enforce
-  authorization, validate inputs, and write an audit record.
+- Discovery requires a separate explicit user confirmation.
+- Existing session authentication, per-user concurrency guard, resume validation, and CSRF middleware remain authoritative.
+- Only allowlisted summaries for the authenticated user are sent to hosted Llama; no raw resume text, credentials, or session identifiers are sent.
+- TF-IDF/cosine and explainable matching scores are calculated by Python, never invented or overwritten by Llama.
+- The chat endpoint does not submit applications or modify profile data.
