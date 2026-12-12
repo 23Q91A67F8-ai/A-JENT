@@ -15,33 +15,129 @@ It extracts resume text, calculates local TF-IDF cosine similarity, filters
 results by seniority and location, deduplicates previously seen listings, and
 delivers new matches through email, Zapier, Telegram, or Discord.
 
-```
-resume.pdf/.docx --------> resume text extraction
-                                    |
-     RemoteOK / Arbeitnow / Jobicy / Himalayas / HN / WWR / (Greenhouse/Lever)
-                                    |
-                    TF-IDF + cosine similarity scoring  <-- the "AI" layer
-                                    |
-                       filter (score + seniority) + dedupe
-                                    |
-                       POST new matches --> Zapier webhook
-                                    |
-                Zapier: Catch Hook -> Gmail "Send Email"
-```
+## System Architecture — A-JENT Hybrid AI Job Discovery Platform
 
-## System Architecture
+The diagram below is the end-to-end architecture. The existing Python job
+pipeline remains the deterministic execution layer. Llama 3.3 is the reasoning
+layer that plans, routes, interprets, and explains; it does not replace the
+TF-IDF/cosine scoring engine.
 
 ```mermaid
-flowchart LR
-  Resume[Resume PDF/DOCX] --> Matcher[TF-IDF + cosine matching]
-  Sources[Public job sources and ATS APIs] --> Fetch[Fetch and normalize listings]
-  Fetch --> Matcher
-  Matcher --> Filter[Score, seniority, and location filters]
-  Filter --> Dedupe[Seen-job persistence]
-  Dedupe --> Notify[Email, Zapier, Telegram, or Discord]
-  Dashboard[Flask dashboard] --> Data[(MongoDB or local state)]
-  Dedupe --> Data
+flowchart TB
+  U[User] --> UI[Flask Web Dashboard]
+  UI --> AUTH[Flask Session Authentication + CSRF]
+  UI --> UPLOAD[Resume Upload PDF / DOCX]
+  UI --> PREF[Search Preferences]
+
+  subgraph CLOUD["Cloud Application Runtime"]
+    API[Flask API Layer]
+    ORCH[Hybrid Agent Orchestrator]
+    PLAN[Task Planner + Agent Router]
+    LLAMA[Llama 3.3 70B<br/>Reasoning / Natural Language]
+    RESUME[Resume Parser<br/>PDF + DOCX]
+    SOURCES[Job Source Connectors]
+    NORMALIZE[Fetch + Normalize Listings]
+    MATCH[TF-IDF Vectorizer<br/>+ Cosine Similarity]
+    FILTER[Score + Seniority<br/>+ Location Filters]
+    DEDUPE[Seen-Job Check]
+    NOTIFY[Notification Dispatcher]
+  end
+
+  AUTH --> API
+  UPLOAD --> API
+  PREF --> API
+  API --> ORCH
+  ORCH --> PLAN
+  PLAN <--> LLAMA
+  PLAN --> RESUME
+  PLAN --> SOURCES
+  PLAN --> MATCH
+  RESUME --> MATCH
+
+  subgraph JOBS["Public Job Sources + ATS"]
+    REMOTE[RemoteOK / Arbeitnow]
+    JOBICY[Jobicy / Himalayas]
+    ATS[Greenhouse / Lever APIs]
+    OTHER[Other permitted public feeds]
+  end
+
+  SOURCES --> REMOTE
+  SOURCES --> JOBICY
+  SOURCES --> ATS
+  SOURCES --> OTHER
+  REMOTE --> NORMALIZE
+  JOBICY --> NORMALIZE
+  ATS --> NORMALIZE
+  OTHER --> NORMALIZE
+  NORMALIZE --> MATCH
+  MATCH --> FILTER
+  FILTER --> DEDUPE
+
+  subgraph DATA["Persistence Layer"]
+    DB[(MongoDB)]
+    LOCAL[(Local JSON State)]
+    SEEN[(Seen Jobs / Dedupe Store)]
+  end
+
+  AUTH <--> DB
+  API <--> DB
+  DEDUPE <--> SEEN
+  SEEN --> DB
+  SEEN -. fallback .-> LOCAL
+  FILTER --> DB
+
+  DEDUPE --> NOTIFY
+  subgraph CHANNELS["Notification Integrations"]
+    EMAIL[Email / Gmail]
+    ZAP[Zapier Webhook]
+    TG[Telegram Bot]
+    DISCORD[Discord Webhook]
+  end
+  NOTIFY --> EMAIL
+  NOTIFY --> ZAP
+  NOTIFY --> TG
+  NOTIFY --> DISCORD
+
+  DB --> UI
+  NOTIFY --> UI
+  LLAMA -. plans, explanations, summaries .-> API
 ```
+
+### Architecture responsibilities
+
+| Layer | Components | Responsibility |
+|---|---|---|
+| User interface | Flask dashboard, resume upload, preferences | Upload resume, configure search, review matched jobs |
+| Security/API | Flask routes, session authentication, CSRF | Authenticate users and validate requests |
+| Hybrid AI | Llama 3.3, orchestrator, task planner, agent router | Understand intent, plan tasks, route to specialist capabilities, explain results |
+| Resume intelligence | PDF/DOCX parser, text extraction | Convert the uploaded resume into searchable text |
+| Job ingestion | Public job-board connectors, Greenhouse/Lever ATS APIs | Fetch job listings from permitted sources |
+| Normalization | Listing normalizer | Convert source-specific responses into one common job format |
+| Matching | TF-IDF vectorizer, cosine similarity | Calculate deterministic resume-to-job relevance scores |
+| Decision filters | Score threshold, seniority, location | Keep only jobs matching configured preferences |
+| Deduplication | Seen-job persistence | Prevent repeated processing and notifications |
+| Storage | MongoDB, local JSON fallback | Store users, preferences, job records, and seen-job state |
+| Notifications | Email, Zapier, Telegram, Discord | Deliver newly matched opportunities |
+
+### End-to-end job matching workflow
+
+1. The user signs in to the Flask dashboard and uploads a PDF or DOCX resume.
+2. The resume parser extracts text and prepares it for matching.
+3. Job connectors fetch listings from public job sources and supported ATS APIs.
+4. The normalizer maps every source response into a common job-listing structure.
+5. TF-IDF and cosine similarity calculate the resume-to-job relevance score.
+6. The filter stage applies score threshold, seniority, and location preferences.
+7. The deduplication stage checks MongoDB or local JSON state for previously seen jobs.
+8. New matches are saved and passed to the configured notification channels.
+9. The Flask dashboard displays matching jobs and agent activity.
+
+### How Llama 3.3 fits the hybrid architecture
+
+- **Llama 3.3:** interprets natural-language requests, helps plan and route tasks, and generates explanations and summaries.
+- **Python services:** perform resume parsing, API fetching, normalization, scoring, filtering, deduplication, persistence, and notifications.
+- **TF-IDF + cosine similarity:** remains the deterministic baseline scoring method; Llama does not invent or silently overwrite numeric match scores.
+- **Controlled autonomy:** the agent proposes and executes only the permitted application workflows; consequential actions remain behind explicit user control.
+
 
 ## Feature Highlights
 
