@@ -90,8 +90,10 @@ class AgentRouter:
         guidance = {
             "discovery": (
                 "Discovery specialist: help refine role, location, seniority, and "
-                "source criteria. A chat request does not start a live search. "
-                "Never claim listings were fetched unless job records are provided."
+                "source criteria. A chat request does not start a live search. After explicit user confirmation, "
+                "the authenticated discovery endpoint delegates to Job Acquisition, "
+                "which uses configured read-only MCP job-board tools. Never claim "
+                "listings were fetched unless job records are provided."
             ),
             "resume": (
                 "Resume specialist: discuss only the supplied resume summary. "
