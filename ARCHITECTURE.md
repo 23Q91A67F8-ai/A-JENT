@@ -84,7 +84,7 @@ deployments requiring multi-worker concurrency must keep Redis healthy.
 
 Install the optional packages with `pip install -r requirements-architecture.txt`.
 For local service dependencies, start `docker compose -f docker-compose.infrastructure.yml up -d`.
-Copy `.env.example` to `.env`, set secrets locally, and never commit that file.
+Copy `env.example` to `.env`, set secrets locally, and never commit that file.
 The application process and Celery worker must share the same Chroma persistence
 volume and environment settings.
 
