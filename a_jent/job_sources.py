@@ -572,7 +572,8 @@ def fetch_all_sources(
     unstop_include_hackathons: bool = None,
 ) -> tuple[list, dict]:
     """
-    Fetch from all enabled HTTP APIs, RSS feeds, and browser scrapers.
+    Fetch enabled MCP job boards plus other APIs, RSS feeds, and browser sources.
+    Supported MCP boards replace their direct HTTP adapters when MCP is enabled.
     Returns (all_jobs, source_counts).
     """
     # When MCP is enabled, the supported public platforms are acquired only
