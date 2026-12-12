@@ -57,14 +57,16 @@ def cache_set(key: str, value: Any, ttl_seconds: int = 300) -> bool:
 
 
 def acquire_lock(key: str, token: str, ttl_seconds: int = 3600) -> bool:
+    if not os.getenv("REDIS_URL"):
+        return True  # local development uses the Flask process-local guard
     client = _redis_client()
     if not client:
-        return True  # in-process guard remains authoritative in local mode
+        return False  # fail closed when distributed coordination was configured
     try:
         return bool(client.set(key, token, nx=True, ex=ttl_seconds))
     except Exception as exc:
-        log.warning("Redis lock unavailable; using process-local guard: %s", exc)
-        return True
+        log.warning("Redis lock unavailable: %s", exc)
+        return False
 
 
 def lock_exists(key: str) -> bool:
