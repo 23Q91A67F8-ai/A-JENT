@@ -47,7 +47,7 @@ def _validate_resume_upload(filename: str, header: bytes) -> str | None:
         return "Unsupported file type. Upload a PDF or DOCX file."
     if ext == ".pdf" and not header.startswith(b"%PDF-"):
         return "The uploaded file does not have a valid PDF signature."
-    if ext == ".docx" and not header.startswith(b"PK\\x03\\x04"):
+    if ext == ".docx" and not header.startswith(b"PK\x03\x04"):
         return "The uploaded file does not have a valid DOCX signature."
     return None
 
