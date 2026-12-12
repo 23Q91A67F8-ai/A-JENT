@@ -490,9 +490,12 @@ filtering, deduplication, TF-IDF/cosine scoring, persistence, and notifications.
 
 When JOBS_MCP_ENABLED=true, A-JENT uses MCP for the supported five providers
 instead of calling their legacy direct HTTP adapters. If MCP is disabled, the
-existing local source adapters remain available. The MCP integration sends only
-the configured generic job query/location; it does not send resume text,
-account identifiers, or passwords to the MCP provider.
+existing local source adapters remain available. If MCP is enabled but its
+credentials or provider tools are unavailable, those five MCP sources return
+no listings rather than silently switching back to direct HTTP calls. The
+integration sends only the configured job query, location, board slugs, and
+result limit; it does not send resume text, account identifiers, or passwords.
+The current pack does not provide LinkedIn, Indeed, or Naukri search.
 
 The provider's available tools and rate limits can change. A provider is only
 considered connected after its tools are discovered and a live search succeeds.
