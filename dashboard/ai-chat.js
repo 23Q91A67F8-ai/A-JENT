@@ -26,7 +26,7 @@
     const action = document.createElement("button");
     action.type = "button";
     action.className = "ajent-ai-action";
-    action.textContent = "Confirm and start job search";
+    action.textContent = "Confirm job search (configured alerts may be sent)";
     action.addEventListener("click", async () => {
       action.disabled = true;
       status.textContent = "Starting your job search…";
