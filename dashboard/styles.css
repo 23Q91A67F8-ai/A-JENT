@@ -1122,3 +1122,21 @@ body.jobs-route .topbar-heading { align-self: stretch; display: flex; flex-direc
   margin-bottom: 8px;
 }
 
+
+
+/* Hybrid-agent chat panel */
+.ajent-ai-launcher{position:fixed;right:24px;bottom:24px;z-index:10000;border:0;border-radius:999px;padding:13px 19px;background:#075985;color:#fff;font-weight:700;box-shadow:0 8px 28px #0003;cursor:pointer}
+.ajent-ai-panel{position:fixed;right:24px;bottom:82px;width:min(390px,calc(100vw - 32px));height:min(560px,calc(100vh - 120px));z-index:10000;background:var(--panel,#fff);color:var(--ink,#172033);border:1px solid var(--border,#dbe2ea);border-radius:18px;box-shadow:0 18px 60px #0004;display:flex;flex-direction:column;overflow:hidden}
+.ajent-ai-panel[hidden]{display:none}
+.ajent-ai-header{display:flex;justify-content:space-between;align-items:center;padding:15px 17px;background:#082f49;color:#fff}
+.ajent-ai-header small{display:block;opacity:.75;margin-top:3px;font-size:11px}
+.ajent-ai-header button{border:0;background:transparent;color:#fff;font-size:25px;cursor:pointer}
+.ajent-ai-messages{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.ajent-ai-message{max-width:90%;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;border-radius:13px;font-size:13px;line-height:1.5}
+.ajent-ai-message.assistant{align-self:flex-start;background:#eef4f8;color:#15283a}
+.ajent-ai-message.user{align-self:flex-end;background:#075985;color:#fff}
+.ajent-ai-status{padding:6px 14px;font-size:11px;color:var(--muted,#64748b);border-top:1px solid var(--border,#dbe2ea)}
+.ajent-ai-form{display:flex;gap:8px;padding:12px;border-top:1px solid var(--border,#dbe2ea)}
+.ajent-ai-form textarea{min-width:0;flex:1;resize:none;border:1px solid var(--border,#cbd5e1);border-radius:10px;padding:9px;font:inherit;font-size:13px}
+.ajent-ai-form button{border:0;border-radius:10px;background:#075985;color:#fff;padding:0 15px;font-weight:700;cursor:pointer}
+.ajent-ai-form button:disabled{opacity:.5;cursor:wait}
