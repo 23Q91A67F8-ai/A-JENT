@@ -197,53 +197,66 @@ can track specific companies you care about directly.
 
 ### Prerequisites
 
-- Python 3.10 or newer
-- MongoDB if using the multi-user dashboard persistence path
-- A resume file in PDF or DOCX format
+- Python 3.10 or newer (Python 3.11 is recommended).
+- Windows 10/11, macOS, or Linux.
+- MongoDB is optional for local single-user development; the application has JSON-file fallback storage.
+- A PDF or DOCX resume.
 
-### Install dependencies
+### Windows setup (PowerShell — no Docker or WSL terminal)
 
-```bash
-cd a-jent
+Open PowerShell in the repository folder:
+
+```powershell
+py -3.11 --version
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### Configure the agent
+If PowerShell blocks virtual-environment activation, run this in the same PowerShell window, then activate again:
 
-Drop it in this folder as `resume.pdf` or `resume.docx` (matches the
-default `RESUME_PATH`), or point elsewhere:
-
-```bash
-export RESUME_PATH="/path/to/resume.pdf"
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
 ```
 
-The whole resume text is used for TF-IDF similarity scoring — no need to
-hand-pick keywords. If no resume is found, it falls back to a generic
-internship/entry-level text profile.
+Optional agent/infrastructure dependencies (Celery, Redis client, ChromaDB and S3 client) can be installed with:
 
-Copy `.env.example` to `.env` and provide only the services you intend to use,
-or edit the documented values in `config.yaml`. Credentials and personal data
-are intentionally excluded from version control.
+```powershell
+pip install -r requirements-architecture.txt
+```
+
+Copy the environment template:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+For a local no-Docker start, leave Redis, Celery and S3 disabled/unconfigured. Use embedded ChromaDB only if you installed the optional requirements and set `CHROMA_PERSIST_DIR=./data/chroma`. MongoDB can be omitted while using the JSON fallback. Add your hosted Llama provider's base URL, API key and model to `.env` only when you want live Llama responses. Never commit `.env` or real credentials.
+
+Place your resume in the repository root as `resume.pdf` or `resume.docx`, or set `RESUME_PATH` to its location.
 
 ### Run one search cycle
 
-```bash
+```powershell
 python job_search_agent.py --once
-```
-
-### Run continuously
-
-```bash
-python job_search_agent.py
 ```
 
 ### Start the dashboard
 
-```bash
+```powershell
 python dashboard/app.py
 ```
 
-Open `http://127.0.0.1:5000` in a browser.
+Open the dashboard at the URL printed by Flask in the terminal. The documented default is `http://127.0.0.1:8765`; use the actual startup output if configuration changes the port.
+
+### Run tests
+
+```powershell
+python -m pip install pytest
+pytest -q
+```
 
 ## Optional Configuration
 
