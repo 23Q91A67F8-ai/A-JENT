@@ -1,12 +1,19 @@
 """Controlled hybrid-agent runtime for A-JENT.
 
-The LLM plans and explains; deterministic Python services own data access and
-side effects. No job application is ever submitted automatically.
+Llama 3.3 interprets requests and explains results. Existing deterministic
+Python services remain authoritative for fetching, parsing, filtering,
+matching, persistence, and notifications. This module never performs those
+side effects from a chat message.
 """
 from __future__ import annotations
+
 from dataclasses import dataclass
+import json
+import re
 from typing import Any
-from a_jent.llm_client import LlamaClient, LLMError
+
+from a_jent.llm_client import LlamaClient
+
 
 @dataclass
 class AgentResult:
@@ -14,53 +21,134 @@ class AgentResult:
     answer: str
     data: dict[str, Any]
 
+
 class TaskPlanner:
-    ROUTES = {
-        "discover": ("discovery", ("find", "discover", "search", "jobs", "internship", "vacanc")),
-        "resume": ("resume", ("resume", "cv", "skills", "experience")),
-        "match": ("matching", ("match", "suitable", "fit", "score", "rank")),
-        "explain": ("explanation", ("explain", "why", "reason", "improve")),
-    }
-    def plan(self, message: str) -> dict:
-        text = message.lower()
-        for task, (agent, words) in self.ROUTES.items():
-            if any(word in text for word in words):
-                return {"task": task, "agent": agent, "requires_confirmation": task == "discover"}
-        return {"task": "chat", "agent": "orchestrator", "requires_confirmation": False}
+    """Small deterministic intent router; it does not ask the LLM to pick tools."""
+
+    # Ordered from most specific intent to broadest intent. Match whole words
+    # so e.g. "skills" does not accidentally match unrelated substrings.
+    ROUTES = (
+        ("explain", "explanation", (
+            r"\bwhy\b", r"\bexplain\b", r"\breason(?:s)?\b",
+            r"\bimprove\b", r"\bhow did .* match\b",
+        )),
+        ("match", "matching", (
+            r"\bmatch(?:ing)?\b", r"\bsuitable\b", r"\bfit\b",
+            r"\bscore\b", r"\brank(?:ing)?\b", r"\bcompare\b",
+        )),
+        ("resume", "resume", (
+            r"\bresume\b", r"\bcv\b", r"\bmy experience\b",
+            r"\bmy skills\b", r"\bprofile summary\b",
+        )),
+        ("discover", "discovery", (
+            r"\bfind\b", r"\bdiscover\b", r"\bsearch\b",
+            r"\bjobs?\b", r"\binternships?\b", r"\bvacanc(?:y|ies)\b",
+        )),
+    )
+
+    def plan(self, message: str) -> dict[str, Any]:
+        text = " ".join((message or "").lower().split())
+        for task, agent, patterns in self.ROUTES:
+            if any(re.search(pattern, text) for pattern in patterns):
+                return {
+                    "task": task,
+                    "agent": agent,
+                    "requires_confirmation": task == "discover",
+                    "execution": "advisory_only",
+                }
+        return {
+            "task": "chat",
+            "agent": "orchestrator",
+            "requires_confirmation": False,
+            "execution": "advisory_only",
+        }
+
 
 class AgentRouter:
+    """Routes user questions to a specialist prompt and optional hosted Llama."""
+
+    CONTEXT_KEYS = {"jobs", "resume_summary", "match_results", "profile_summary"}
+
     def __init__(self):
         self.client = LlamaClient()
         self.planner = TaskPlanner()
 
+    @classmethod
+    def _safe_context(cls, context: dict | None) -> dict[str, Any]:
+        """Only pass explicit, non-secret domain summaries to the hosted model."""
+        if not isinstance(context, dict):
+            return {}
+        return {
+            key: context[key]
+            for key in cls.CONTEXT_KEYS
+            if key in context
+        }
+
     def run(self, message: str, context: dict | None = None) -> AgentResult:
         plan = self.planner.plan(message)
-        context = context or {}
-        specialist_guidance = {
-            "discovery": "Discovery Agent: help formulate role, location, seniority, and source filters. Do not claim a search ran or list live vacancies unless actual job records are supplied in context.",
-            "resume": "Resume Agent: help interpret resume structure, skills, experience, and gaps. Do not claim to have parsed a resume unless extracted resume text is supplied in context.",
-            "matching": "Matching Agent: explain job-fit criteria and ranking methodology. Never invent a similarity score; use only scores supplied in context.",
-            "explanation": "Explanation Agent: explain why a supplied job matches or does not match and give evidence-based improvement suggestions.",
-            "orchestrator": "Orchestrator: answer general A-JENT questions and coordinate the specialist route.",
+        safe_context = self._safe_context(context)
+        guidance = {
+            "discovery": (
+                "Discovery specialist: help refine role, location, seniority, and "
+                "source criteria. A chat request does not start a live search. "
+                "Never claim listings were fetched unless job records are provided."
+            ),
+            "resume": (
+                "Resume specialist: discuss only the supplied resume summary. "
+                "Do not claim to have opened or parsed a resume unless a summary "
+                "is present in the supplied context."
+            ),
+            "matching": (
+                "Matching specialist: explain the deterministic matching process. "
+                "Never invent, estimate, or alter a numeric match score."
+            ),
+            "explanation": (
+                "Explanation specialist: explain only supplied job and match evidence. "
+                "Clearly state when evidence is missing."
+            ),
+            "orchestrator": (
+                "Orchestrator: answer general A-JENT questions and explain which "
+                "specialist handles each type of request."
+            ),
         }
         system = (
-            "You are A-JENT, an assistant for job discovery and resume-to-job fit. "
-            "Use only supplied context as facts. Never invent live job listings, scores, "
-            "resume contents, or completed actions. Explain uncertainty. Never submit "
-            "applications, send messages, or modify a user's profile without explicit confirmation. "
-            "Keep advice practical and concise. " + specialist_guidance[plan["agent"]]
+            "You are A-JENT, a controlled job-discovery assistant. Llama 3.3 is "
+            "the reasoning and language layer, not the source of truth for job data. "
+            "Python services own fetching, parsing, normalization, TF-IDF/cosine "
+            "scoring, filters, deduplication, persistence, and notifications. "
+            "Use only supplied context as factual evidence. Never invent live jobs, "
+            "resume contents, scores, or completed actions. A chat message must not "
+            "submit applications, send notifications, or modify user data. "
+            "Be concise and state uncertainty. " + guidance[plan["agent"]]
         )
+
         if self.client.configured:
+            prompt = message
+            if safe_context:
+                prompt += "\n\nVerified application context (JSON): " + json.dumps(
+                    safe_context, ensure_ascii=False, default=str
+                )[:10000]
             answer = self.client.chat([
                 {"role": "system", "content": system},
-                {"role": "user", "content": message + "\n\nAvailable context: " + str(context)[:12000]},
+                {"role": "user", "content": prompt},
             ])
         else:
             answer = (
-                "The agent workflow is ready, but the hosted Llama 3.3 provider is not configured. "
-                "Set LLAMA_API_BASE_URL and LLAMA_API_KEY to enable AI responses. "
-                "The request was routed to the " + plan["agent"] + " agent."
+                "The request was routed to the "
+                + plan["agent"]
+                + " agent, but hosted Llama 3.3 is not configured. "
+                "Set LLAMA_API_BASE_URL and LLAMA_API_KEY to enable AI responses."
             )
-        return AgentResult(plan["agent"], answer, {"plan": plan, "llm_configured": self.client.configured})
+
+        return AgentResult(
+            agent=plan["agent"],
+            answer=answer,
+            data={
+                "plan": plan,
+                "llm_configured": self.client.configured,
+                "context_attached": sorted(safe_context.keys()),
+            },
+        )
+
 
 router = AgentRouter()
