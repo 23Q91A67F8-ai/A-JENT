@@ -233,11 +233,108 @@ records are excluded by `.gitignore`.
 
 ## Hybrid Llama 3.3 AI architecture
 
-The controlled hybrid-agent API and dashboard chat assistant are described in
-[ARCHITECTURE.md](ARCHITECTURE.md). Configure `LLAMA_API_BASE_URL` and
-`LLAMA_API_KEY` to enable hosted Llama 3.3 responses. Optional Redis, Celery,
-ChromaDB, and S3-compatible adapters can be installed with
-`pip install -r requirements-architecture.txt`.
+A-JENT adds a controlled hybrid-agent layer on top of its existing Flask job
+discovery and resume-matching application. The design keeps deterministic
+Python services responsible for application data and side effects, while
+hosted Llama 3.3 provides natural-language reasoning and assistance.
 
-The assistant uses the existing Flask session and CSRF protection. It is
-advisory-only and does not submit job applications or send notifications.
+### Architecture layers
+
+| Layer | Components | Responsibility |
+|---|---|---|
+| Presentation | Existing Flask dashboard, AI chat widget | User interaction and chat |
+| Application | Flask REST API, session authentication, CSRF | Request validation and access control |
+| Agent intelligence | Task planner, orchestrator, agent router | Route requests to the appropriate specialist |
+| Specialist agents | Discovery, Resume, Matching, Explanation | Focused job-search and resume assistance |
+| Domain services | Existing job sources, resume parser, explainable matcher, notifications | Actual job and resume operations |
+| Data and infrastructure | Existing MongoDB/JSON storage; optional Redis, ChromaDB, S3, Celery | Persistence, retrieval and background processing |
+
+### Request flow
+
+1. Sign in through the existing A-JENT dashboard.
+2. Open the AI Assistant and send a message.
+3. The browser sends the message to `POST /api/ai/chat` with the existing
+   session cookie and CSRF token.
+4. The API obtains the user identity from the Flask session; it does not accept
+   a user ID supplied in the chat request.
+5. The task planner selects the Discovery, Resume, Matching, Explanation, or
+   general Orchestrator route.
+6. When configured, the router sends the prompt to the hosted Llama 3.3
+   chat-completions endpoint.
+7. The API returns the answer and route metadata. Conversation persistence in
+   MongoDB is best-effort.
+
+### API endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/ai/health` | Model configuration and optional service health |
+| POST | `/api/ai/chat` | Authenticated AI assistant conversation |
+| GET | `/api/ai/preferences` | Read controlled-autonomy preferences |
+| PUT | `/api/ai/preferences` | Validate command mode and controlled autonomy |
+
+The chat endpoint requires an authenticated session and a valid CSRF token.
+Unauthenticated requests receive HTTP 401. Empty or overlong messages receive
+HTTP 400.
+
+### Configure Llama 3.3
+
+The hosted model is configured through an OpenAI-compatible API endpoint.
+Copy the example environment file and set the provider values:
+
+```env
+LLAMA_API_BASE_URL=https://YOUR_PROVIDER/v1
+LLAMA_API_KEY=YOUR_SECRET_API_KEY
+LLAMA_MODEL=llama-3.3-70b-versatile
+LLAMA_TIMEOUT_SECONDS=45
+```
+
+Use the exact base URL and model identifier supplied by your inference
+provider. Keep the API key private; do not commit real credentials.
+
+Install the base dependencies and optional architecture adapters:
+
+```bash
+pip install -r requirements.txt
+pip install -r requirements-architecture.txt
+```
+
+Optional infrastructure settings:
+
+| Variable | Purpose |
+|---|---|
+| `MONGODB_URI` | Existing MongoDB connection; also enables best-effort chat history persistence |
+| `REDIS_URL` | Optional Redis connection |
+| `CELERY_BROKER_URL` | Celery task broker |
+| `CELERY_RESULT_BACKEND` | Celery task result backend |
+| `CHROMA_PERSIST_DIR` | Optional local ChromaDB persistence directory |
+| `S3_BUCKET` | Optional S3-compatible object-storage bucket |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Object-storage credentials |
+
+### Run and validate
+
+Start the application using the repository's existing Flask startup instructions.
+After signing in, open the dashboard AI Assistant. Check service configuration
+at `GET /api/ai/health`.
+
+Run the task-planner tests with:
+
+```bash
+pytest tests/test_agent_runtime.py
+```
+
+### Autonomy and security boundaries
+
+- Operation mode is command-based and autonomy is controlled.
+- The assistant is advisory-only: it does not submit job applications or send
+  emails or notifications.
+- Existing Flask session authentication and CSRF protection are retained.
+- Provider secrets are read from environment variables and are not returned by
+  the health endpoint.
+- Use HTTPS, a strong production Flask `SECRET_KEY`, and managed secret storage.
+- Redis, ChromaDB, S3-compatible storage, and Celery are optional integrations;
+  configure and deploy them before relying on them in production.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the detailed technical design and
+[the pull request](https://github.com/23Q91A67F8-ai/A-JENT/pull/1) for the
+implementation changes.
