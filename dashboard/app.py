@@ -1734,6 +1734,17 @@ def api_upload_resume():
     f.save(str(saved_file_path))
     stat = saved_file_path.stat()
 
+    object_storage_uri = None
+    try:
+        from a_jent.infrastructure import upload_object
+        object_storage_uri = upload_object(
+            str(saved_file_path),
+            f"users/{uid}/resumes/{res_id}/{orig_filename}",
+            content_type=f.mimetype or "application/octet-stream",
+        )
+    except RuntimeError:
+        app.logger.exception("S3 upload failed; local resume copy retained")
+
     status_info = _extract_resume_status(saved_file_path)
     resume_text = status_info.get("text", "")
     extraction_status = status_info.get("status", "ok" if resume_text else "empty")
@@ -1758,6 +1769,7 @@ def api_upload_resume():
         "extraction_error": extraction_error,
         "is_primary": True,
         "file_path": str(saved_file_path),
+        "object_storage_uri": object_storage_uri,
     }
     # Prepend new resume to list so latest is on top
     resumes.insert(0, new_resume)
@@ -1773,6 +1785,17 @@ def api_upload_resume():
     _sync_primary_resume_to_base_dir(new_resume)
 
     db.save_user(user)
+
+    # Keep a user-scoped semantic index in ChromaDB when configured.
+    if resume_text.strip():
+        try:
+            from a_jent.infrastructure import index_user_documents
+            index_user_documents(
+                uid, [resume_text], [f"resume:{res_id}"],
+                [{"kind": "resume", "resume_id": res_id, "filename": orig_filename}],
+            )
+        except RuntimeError:
+            app.logger.exception("Chroma indexing failed; standard matching remains available")
 
     # Compute candidate profile and role recommendations if text was extracted
     role_recommendations = []
@@ -2088,6 +2111,9 @@ def api_start_search():
         }), 400
 
     uid = user.get("user_id") or user.get("email")
+    from a_jent.infrastructure import acquire_lock, release_lock
+    lock_key = f"a_jent:search:{uid}"
+    lock_token = uuid.uuid4().hex
     with _active_searches_lock:
         if uid in _active_searches:
             return jsonify({
@@ -2096,16 +2122,43 @@ def api_start_search():
                 "message": "A job search is already running for your account.",
                 "error": "A job search is already running for your account.",
             }), 409
+        if not acquire_lock(lock_key, lock_token, ttl_seconds=7200):
+            return jsonify({
+                "success": False,
+                "status": "already_running",
+                "message": "A job search is already running for your account.",
+                "error": "A job search is already running for your account.",
+            }), 409
         _active_searches.add(uid)
+
+    dry_run = app.config.get("AGENT_DRY_RUN", False)
+    if str(os.getenv("CELERY_ENABLED", "false")).lower() == "true":
+        try:
+            from celery_app import celery_app
+            if celery_app:
+                task = celery_app.send_task(
+                    "a_jent.run_user_job_search",
+                    args=[uid, bool(dry_run), lock_token],
+                )
+                return jsonify({
+                    "success": True, "status": "queued", "task_id": task.id,
+                    "message": "Job search queued for background processing",
+                }), 202
+        except Exception:
+            release_lock(lock_key, lock_token)
+            with _active_searches_lock:
+                _active_searches.discard(uid)
+            app.logger.exception("Celery dispatch failed")
+            return jsonify({"success": False, "status": "queue_unavailable"}), 503
 
     def _execute_search():
         try:
             import job_search_agent
-            dry_run = app.config.get("AGENT_DRY_RUN", False)
             job_search_agent.run_search_for_user(user, dry_run=dry_run, allow_auto_apply=False)
         except Exception as e:
             app.logger.error(f"[StartSearch] Error running search for {uid}: {e}", exc_info=True)
         finally:
+            release_lock(lock_key, lock_token)
             with _active_searches_lock:
                 _active_searches.discard(uid)
 
@@ -2113,16 +2166,12 @@ def api_start_search():
         _execute_search()
     else:
         search_thread = threading.Thread(
-            target=_execute_search,
-            daemon=True,
-            name=f"search-{uid}"
+            target=_execute_search, daemon=True, name=f"search-{uid}"
         )
         search_thread.start()
 
     return jsonify({
-        "success": True,
-        "status": "started",
-        "message": "Job search started",
+        "success": True, "status": "started", "message": "Job search started",
     }), 200
 
 
