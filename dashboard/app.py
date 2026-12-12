@@ -1571,42 +1571,6 @@ def _extract_resume_text(path) -> str:
 
 
 
-def _sync_primary_resume_to_base_dir(primary_resume: dict):
-    """Ensure the primary resume file is placed at BASE_DIR / resume{ext} for system-wide fallback and auto-apply."""
-    if not primary_resume:
-        return
-    file_path = primary_resume.get("file_path")
-    if not file_path or not os.path.exists(file_path):
-        object_uri = primary_resume.get("object_storage_uri")
-        if not object_uri:
-            return
-        try:
-            from a_jent.infrastructure import download_object
-            stored_name = Path(object_uri.split("/", 3)[-1]).name or "resume.pdf"
-            restored_path = BASE_DIR / "uploads" / "restored" / f"{uuid.uuid4().hex}_{stored_name}"
-            file_path = download_object(object_uri, str(restored_path))
-            primary_resume["file_path"] = file_path
-        except RuntimeError:
-            app.logger.exception("Could not restore resume from object storage")
-            return
-    ext = Path(file_path).suffix.lower()
-    if ext not in ALLOWED_RESUME_EXTS:
-        ext = ".pdf"
-    for old_ext in ALLOWED_RESUME_EXTS:
-        old_p = BASE_DIR / f"resume{old_ext}"
-        if old_p.exists():
-            try:
-                old_p.unlink()
-            except Exception:
-                pass
-    dest_p = BASE_DIR / f"resume{ext}"
-    try:
-        import shutil
-        shutil.copyfile(file_path, str(dest_p))
-    except Exception as e:
-        app.logger.warning(f"Could not copy primary resume to base dir: {e}")
-
-
 def _ensure_user_resumes(user: dict) -> list:
     """Ensure user has a 'resumes' list and a primary resume. Backfills existing resume if needed."""
     if not user:
@@ -1814,7 +1778,6 @@ def api_upload_resume():
     user["resume_updated_at"] = new_resume["uploaded_at"]
 
     # Sync to BASE_DIR / resume{ext} for system-wide fallbacks and auto-apply
-    _sync_primary_resume_to_base_dir(new_resume)
 
     db.save_user(user)
 
@@ -1911,7 +1874,6 @@ def api_set_primary_resume():
     user["resume_extraction_error"] = target.get("extraction_error")
     user["resume_updated_at"] = datetime.now(timezone.utc).isoformat()
 
-    _sync_primary_resume_to_base_dir(target)
     db.save_user(user)
 
     # Recalculate role recommendations on primary resume switch
@@ -2048,7 +2010,7 @@ def api_delete_resume():
             user["resume_filename"] = new_primary["filename"]
             user["resume_text"] = new_primary.get("resume_text", "")
             user["resume_updated_at"] = datetime.now(timezone.utc).isoformat()
-            _sync_primary_resume_to_base_dir(new_primary)
+
         else:
             user["primary_resume_id"] = None
             user["resume_filename"] = None
