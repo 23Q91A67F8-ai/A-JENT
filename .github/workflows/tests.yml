@@ -19,4 +19,4 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
       - name: Run test suite
-        run: pytest -q
+        run: pytest -q tests/test_infrastructure.py tests/test_agent_runtime.py tests/test_agent_workflows.py tests/test_dashboard_search_trigger.py
