@@ -24,6 +24,14 @@ services:
       timeout: 5s
       retries: 5
 
+  chromadb:
+    image: chromadb/chroma:latest
+    environment:
+      IS_PERSISTENT: "TRUE"
+      PERSIST_DIRECTORY: /chroma/chroma
+      ANONYMIZED_TELEMETRY: "FALSE"
+    ports: ["8000:8000"]
+    volumes: [a-jent-chroma:/chroma/chroma]
   minio:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
@@ -57,3 +65,4 @@ volumes:
   a-jent-redis:
   a-jent-mongo:
   a-jent-minio:
+  a-jent-chroma:
