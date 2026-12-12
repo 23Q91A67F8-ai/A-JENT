@@ -452,6 +452,7 @@ def evaluate_jobs_for_user(
     source_counts: dict = None,
     dry_run: bool = None,
     global_resume_text: str = None,
+    allow_auto_apply: bool = True,
 ) -> list:
     """Evaluate, rank, notify, and record seen jobs for a single user."""
     is_dry_run = _DRY_RUN if dry_run is None else dry_run
@@ -482,7 +483,7 @@ def evaluate_jobs_for_user(
     for job in ranked:
         notify(job, to_email=u_email or None, dry_run=is_dry_run)
 
-        if AUTO_APPLY_ENABLED and job.get("score", 0) >= AUTO_APPLY_THRESHOLD:
+        if allow_auto_apply and AUTO_APPLY_ENABLED and job.get("score", 0) >= AUTO_APPLY_THRESHOLD:
             try:
                 from scrapers.auto_apply import auto_apply
                 auto_apply(
@@ -534,6 +535,7 @@ def run_search_for_user(
     all_jobs: list = None,
     source_counts: dict = None,
     dry_run: bool = None,
+    allow_auto_apply: bool = True,
 ) -> list:
     """Execute a single job search cycle specifically for the given user.
 
@@ -567,6 +569,7 @@ def run_search_for_user(
         all_jobs,
         source_counts=source_counts,
         dry_run=is_dry_run,
+        allow_auto_apply=allow_auto_apply,
     )
     log.info(f"[Manual Trigger] User search complete for {sub.get('email', '')}: {len(ranked)} matches found.\n")
     return ranked

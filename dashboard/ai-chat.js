@@ -22,6 +22,41 @@
     messages.scrollTop = messages.scrollHeight;
   };
 
+  const addDiscoveryAction = () => {
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "ajent-ai-action";
+    action.textContent = "Confirm job search (configured alerts may be sent)";
+    action.addEventListener("click", async () => {
+      action.disabled = true;
+      status.textContent = "Starting your job search…";
+      try {
+        const response = await fetch("/api/ai/discover", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": decodeURIComponent(cookie("csrf_token"))
+          },
+          body: JSON.stringify({ confirm: true })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || data.error || "Could not start job search");
+        }
+        add(data.message || "Job search started.", "assistant");
+        status.textContent = data.status === "already_running"
+          ? "A search is already running"
+          : "Job search started · check Search Status for progress";
+      } catch (error) {
+        add("Job search was not started: " + error.message, "assistant");
+        status.textContent = "Job search not started";
+        action.disabled = false;
+      }
+    });
+    messages.appendChild(action);
+    messages.scrollTop = messages.scrollHeight;
+  };
+
   launcher.addEventListener("click", () => {
     panel.hidden = false;
     input.focus();
@@ -74,12 +109,13 @@
       add(data.answer, "assistant");
       const plan = data.plan || {};
       const routeLabel = "Routed to " + (data.agent || "orchestrator") + " agent";
-      if (plan.requires_confirmation) {
+      if (plan.task === "discover" && plan.requires_confirmation) {
         add(
-          routeLabel + ". This was an advisory planning response only; " +
-          "no live job search, notification, or other action was started.",
+          routeLabel + ". No search has started yet. Confirm below to run the " +
+          "existing job-search pipeline using your primary resume.",
           "assistant"
         );
+        addDiscoveryAction();
       }
       status.textContent = data.llm_configured
         ? "Llama 3.3 · " + routeLabel
