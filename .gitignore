@@ -6,14 +6,18 @@
 *.key
 .flask_secret
 
-# User data, resumes, and runtime state
+# User data, resumes, and runtime state (never commit local application data)
 resume.pdf
 resume.docx
 resume.doc
 seen_jobs.json
 applied_jobs.json
+saved_jobs.json
 subscriptions.json
+orders.json
 users.json
+user_profiles.json
+user_settings.json
 uploads/
 *.csv
 APIKey.csv
