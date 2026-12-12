@@ -72,7 +72,7 @@ The optional infrastructure now has concrete runtime adapters in
 |---|---|---|
 | Redis | JSON cache helpers and a per-user distributed search lock (SET NX + expiry; compare-and-delete release). | Set `REDIS_URL`. |
 | Celery | `a_jent.run_user_job_search` executes the existing Python search pipeline in a worker; the API queues jobs only when explicitly enabled. | Set `CELERY_ENABLED=true` and `CELERY_BROKER_URL` (or `REDIS_URL`), then run `celery -A celery_app.celery_app worker --loglevel=INFO`. |
-| ChromaDB | Persistent per-user vector collection. Resume upload indexes extracted skill summaries using local scikit-learn hashing vectors; raw resume text is not indexed. | Set `CHROMA_PERSIST_DIR`. |
+| ChromaDB | Persistent per-user vector collection. Resume upload indexes extracted skill summaries using local scikit-learn hashing vectors; chat retrieves only user-scoped skill-summary documents, never raw resume text. | Set `CHROMA_PERSIST_DIR`. |
 | S3-compatible storage | Resume upload copies the file to the configured bucket under a user-scoped object key and records its URI in resume metadata. Local file copy remains for existing parser/auto-apply compatibility. | Set `S3_BUCKET`, AWS credentials, and optional `S3_ENDPOINT_URL` (MinIO). |
 | MongoDB | Existing `db.py` persistence plus agent conversation storage; included in health output. | Set `MONGODB_URI`. |
 
