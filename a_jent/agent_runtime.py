@@ -32,13 +32,13 @@ class TaskPlanner:
             r"\bwhy\b", r"\bexplain\b", r"\breason(?:s)?\b",
             r"\bimprove\b", r"\bhow did .* match\b",
         )),
-        ("resume", "resume", (
-            r"\bresume\b", r"\bcv\b", r"\bmy experience\b",
-            r"\bmy skills\b", r"\bprofile summary\b",
-        )),
         ("match", "matching", (
             r"\bmatch(?:ing)?\b", r"\bsuitable\b", r"\bfit\b",
             r"\bscore\b", r"\brank(?:ing)?\b", r"\bcompare\b",
+        )),
+        ("resume", "resume", (
+            r"\bresume\b", r"\bcv\b", r"\bmy experience\b",
+            r"\bmy skills\b", r"\bprofile summary\b",
         )),
         ("discover", "discovery", (
             r"\bfind\b", r"\bdiscover\b", r"\bsearch\b",
