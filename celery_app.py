@@ -35,7 +35,7 @@ if Celery and broker:
         return {"status": "ok", "service": "a-jent-worker"}
 
     @celery_app.task(name="a_jent.run_user_job_search", bind=True, max_retries=2)
-    def run_user_job_search(self, user_id: str, dry_run: bool = False):
+    def run_user_job_search(self, user_id: str, dry_run: bool = False, lock_token: str = ""):
         """Run the existing Python-owned acquisition/matching pipeline for one user."""
         try:
             from dashboard.app import app
@@ -53,3 +53,7 @@ if Celery and broker:
             return {"status": "completed", "matches": len(matches or [])}
         except Exception as exc:
             raise self.retry(exc=exc, countdown=30 * (self.request.retries + 1))
+        finally:
+            if lock_token:
+                from a_jent.infrastructure import release_lock
+                release_lock(f"a_jent:search:{user_id}", lock_token)
