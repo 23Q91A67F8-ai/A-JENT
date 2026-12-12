@@ -2189,6 +2189,12 @@ def api_search_status():
     uid = user.get("user_id") or user.get("email")
     with _active_searches_lock:
         is_running = uid in _active_searches
+    if not is_running:
+        try:
+            from a_jent.infrastructure import lock_exists
+            is_running = lock_exists(f"a_jent:search:{uid}")
+        except Exception:
+            pass
 
     return jsonify({
         "running": is_running,
