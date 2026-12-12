@@ -2144,6 +2144,8 @@ def api_start_search():
                     "a_jent.run_user_job_search",
                     args=[uid, bool(dry_run), lock_token],
                 )
+                with _active_searches_lock:
+                    _active_searches.discard(uid)
                 return jsonify({
                     "success": True, "status": "queued", "task_id": task.id,
                     "message": "Job search queued for background processing",
