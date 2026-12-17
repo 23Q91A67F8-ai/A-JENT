@@ -141,7 +141,7 @@ def test_tool_policy_rejects_write_tools_even_when_they_mention_jobs():
     assert mcp._tool_is_allowed(delete_tool, "himalayas") is False
 
 
-def test_tool_policy_honors_mcp_read_only_annotations():
+def test_tool_policy_honors_mcp_read_only_annotations(monkeypatch):
     safe = SimpleNamespace(
         name="remotive_search_jobs",
         inputSchema={"type": "object"},
