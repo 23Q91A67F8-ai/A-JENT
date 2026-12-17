@@ -572,58 +572,18 @@ def fetch_all_sources(
     unstop_include_hackathons: bool = None,
 ) -> tuple[list, dict]:
     """
-    Fetch jobs using the configured acquisition mode.
+    Acquire public job listings exclusively through the configured MCP server.
 
-    When JOBS_MCP_ENABLED=true, MCP is the exclusive acquisition path:
-    no direct public-board HTTP adapters or browser scrapers are invoked.
-    When MCP is disabled, legacy public-source adapters remain available
-    for local compatibility while deployments migrate their MCP catalog.
+    Direct HTTP APIs, RSS feeds, and browser scrapers are intentionally not
+    used by the application acquisition pipeline. If MCP is disabled or
+    unavailable, return an empty result rather than silently switching sources.
     """
-    if mcp_status()["enabled"]:
-        jobs, counts = fetch_mcp_jobs()
-        log.info("MCP-only acquisition enabled; direct HTTP and browser sources are disabled.")
-        return jobs, counts
+    status = mcp_status()
+    if not status.get("enabled"):
+        log.warning("MCP job discovery is disabled; no direct-source fallback is permitted.")
+        return [], {}
 
-    jobs = []
-    source_counts = {}
-    sources = [
-        ("RemoteOK", fetch_remoteok),
-        ("Arbeitnow", fetch_arbeitnow),
-        ("Jobicy", fetch_jobicy),
-        ("Himalayas", fetch_himalayas),
-        ("Remotive", fetch_remotive),
-        ("HN Who's Hiring", fetch_hn_whoishiring),
-        ("We Work Remotely", fetch_wwr_rss),
-        ("LinkedIn", fetch_linkedin_rss),
-    ]
-    for name, fn in sources:
-        fetched = fn()
-        source_counts[name] = len(fetched)
-        jobs += fetched
-        log.info("  %s: %s listings", name, len(fetched))
-
-    gh_slugs = GREENHOUSE_COMPANY_SLUGS if greenhouse_slugs is None else greenhouse_slugs
-    if gh_slugs:
-        fetched = fetch_greenhouse(gh_slugs)
-        source_counts["Greenhouse"] = len(fetched)
-        jobs += fetched
-
-    l_slugs = LEVER_COMPANY_SLUGS if lever_slugs is None else lever_slugs
-    if l_slugs:
-        fetched = fetch_lever(l_slugs)
-        source_counts["Lever"] = len(fetched)
-        jobs += fetched
-
-    b_enabled = BROWSER_ENABLED if browser_enabled is None else browser_enabled
-    if b_enabled:
-        b_jobs, b_counts = fetch_browser_sources(
-            enabled=b_enabled,
-            headless=browser_headless,
-            indeed_query=indeed_query,
-            indeed_location=indeed_location,
-            unstop_hackathons=unstop_include_hackathons,
-        )
-        jobs += b_jobs
-        source_counts.update(b_counts)
-
-    return jobs, source_counts
+    jobs, counts = fetch_mcp_jobs()
+    if not status.get("configured"):
+        log.warning("MCP job discovery is enabled but not fully configured.")
+    return jobs, counts
