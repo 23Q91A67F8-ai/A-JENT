@@ -72,7 +72,7 @@ The optional infrastructure now has concrete runtime adapters in
 |---|---|---|
 | Redis | JSON cache helpers and a per-user distributed search lock (SET NX + expiry; compare-and-delete release). | Set `REDIS_URL`. |
 | Celery | `a_jent.run_user_job_search` executes the existing Python search pipeline in a worker; the API queues jobs only when explicitly enabled. | Set `CELERY_ENABLED=true` and `CELERY_BROKER_URL` (or `REDIS_URL`), then run `celery -A celery_app.celery_app worker --loglevel=INFO`. |
-| ChromaDB | Persistent per-user vector collection. Resume upload indexes extracted skill summaries using local scikit-learn hashing vectors; chat retrieves only user-scoped skill-summary documents, never raw resume text. | Set `CHROMA_HOST` and `CHROMA_PORT` for the shared Chroma service (recommended), or `CHROMA_PERSIST_DIR` for single-process embedded mode. |
+| ChromaDB | Persistent per-user vector collection. Resume upload indexes extracted skill summaries with normalized `sentence-transformers/all-MiniLM-L6-v2` embeddings by default; hashing vectors are an explicit compatibility/testing opt-in. Chat retrieves only user-scoped skill-summary documents, never raw resume text. | Set `CHROMA_HOST` and `CHROMA_PORT` for the shared Chroma service (recommended), or `CHROMA_PERSIST_DIR` for single-process embedded mode. |
 | S3-compatible storage | Resume upload copies the file to the configured bucket under a user-scoped object key and records its URI in resume metadata. Local file copy remains for existing parser/auto-apply compatibility. | Set `S3_BUCKET`, AWS credentials, and optional `S3_ENDPOINT_URL` (MinIO). |
 | MongoDB | Existing `db.py` persistence plus agent conversation storage; included in health output. | Set `MONGODB_URI`. |
 
@@ -85,7 +85,7 @@ new searches fail closed rather than dropping distributed coordination.
 
 Install the optional packages with `pip install -r requirements-architecture.txt`.
 For local service dependencies, start `docker compose -f docker-compose.infrastructure.yml up -d`.
-Copy `env.example` to `.env`, set secrets locally, and never commit that file.
+Copy `.env.example` to `.env`, set secrets locally, and never commit that file.
 The application process and Celery worker use the same Chroma service endpoint
 and collection; the Compose stack persists Chroma data in a named volume.
 
