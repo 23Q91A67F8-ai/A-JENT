@@ -15,9 +15,12 @@ Do not expose Flask's development server to the public internet.
   retention and deletion policies. Never serve uploads as public static files.
 - Run Celery workers separately only after broker connectivity, retries,
   idempotency and monitoring are verified.
-- Keep ChromaDB private. Current HashingVectorizer vectors are a lexical
-  baseline, not production-grade semantic embeddings. A real embedding model
-  and relevance evaluation set are required before claiming semantic quality.
+- Keep ChromaDB private. When ChromaDB is enabled, the default embedding
+  provider is the normalized local
+  `sentence-transformers/all-MiniLM-L6-v2` model. The legacy
+  HashingVectorizer is available only with explicit
+  `EMBEDDING_PROVIDER=hashing` opt-in. Evaluate retrieval quality on a labelled
+  dataset before claiming production relevance.
 
 ## Required production configuration
 
