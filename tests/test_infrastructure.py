@@ -25,3 +25,30 @@ def test_hashing_vectors_are_deterministic_and_normalized():
     assert len(vectors[0]) == 384
     assert vectors[0] == vectors[1]
     assert abs(sum(value * value for value in vectors[0]) - 1.0) < 1e-6
+
+
+
+def test_delete_object_rejects_bucket_mismatch_before_client_creation(monkeypatch):
+    monkeypatch.setenv("S3_BUCKET", "owned-bucket")
+    try:
+        infrastructure.delete_object("s3://other-bucket/users/u/resumes/r/file.pdf")
+    except ValueError as exc:
+        assert str(exc) == "object_storage_bucket_mismatch"
+    else:
+        raise AssertionError("bucket mismatch must be rejected")
+
+
+def test_delete_object_requires_configured_bucket(monkeypatch):
+    monkeypatch.delenv("S3_BUCKET", raising=False)
+    try:
+        infrastructure.delete_object("s3://bucket/users/u/resumes/r/file.pdf")
+    except RuntimeError as exc:
+        assert str(exc) == "object_storage_not_configured"
+    else:
+        raise AssertionError("missing bucket configuration must be rejected")
+
+
+def test_delete_user_documents_is_safe_when_chroma_is_disabled(monkeypatch):
+    monkeypatch.delenv("CHROMA_HOST", raising=False)
+    monkeypatch.delenv("CHROMA_PERSIST_DIR", raising=False)
+    assert infrastructure.delete_user_documents("user-1", ["resume-skills:res-1"]) is True
