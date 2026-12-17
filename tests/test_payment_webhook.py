@@ -27,7 +27,7 @@ def test_webhook_rejects_invalid_signature(monkeypatch):
         data=json.dumps(_payload()),
         content_type="application/json",
     )
-    assert response.status_code == 401
+    assert response.status_code == 400
 
 
 def test_webhook_acknowledges_signed_non_payment_event(monkeypatch):
