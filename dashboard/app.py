@@ -1073,6 +1073,107 @@ def verify_cashfree_signature(raw_body: bytes, headers: dict, secret_key: str) -
     return True, "Valid signature"
 
 
+@app.route("/api/payment-webhook", methods=["POST"])
+@csrf.exempt
+def api_payment_webhook():
+    """Verify Cashfree server notifications and activate only the locally bound order."""
+    raw_body = request.get_data(cache=True)
+    valid, reason = verify_cashfree_signature(raw_body, request.headers, CASHFREE_SECRET)
+    if not valid:
+        app.logger.warning("Rejected Cashfree webhook: %s", reason)
+        return jsonify({"error": "Invalid webhook signature"}), 401
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8") or "{}")
+    except (UnicodeDecodeError, ValueError):
+        return jsonify({"error": "Invalid webhook JSON"}), 400
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Invalid webhook payload"}), 400
+
+    data = payload.get("data") or {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid webhook data"}), 400
+    order_info = data.get("order") or {}
+    payment_info = data.get("payment") or {}
+    if not isinstance(order_info, dict) or not isinstance(payment_info, dict):
+        return jsonify({"error": "Invalid webhook payment data"}), 400
+
+    order_id = str(order_info.get("order_id") or "").strip()
+    event_type = str(payload.get("type") or "").upper()
+    if not order_id:
+        # Cashfree may send non-payment lifecycle notifications. A validly
+        # signed event without an order identifier is acknowledged but ignored.
+        return jsonify({"status": "ok"}), 200
+
+    order = db.get_order(order_id)
+    if not order:
+        app.logger.warning("Cashfree webhook references unknown order")
+        return jsonify({"error": "Unknown order"}), 404
+    if order.get("status") == "PAID":
+        return jsonify({"status": "ok", "duplicate": True}), 200
+
+    # Never trust the webhook body as the payment source of truth. Confirm
+    # the order directly with Cashfree before changing subscription state.
+    if not CASHFREE_APP_ID or not CASHFREE_SECRET or "YOUR_CASHFREE" in CASHFREE_APP_ID:
+        return jsonify({"error": "Payment gateway is not configured"}), 503
+    try:
+        response = _requests.get(
+            f"{_CF_BASE}/orders/{order_id}",
+            headers=_cf_headers(),
+            timeout=15,
+        )
+        response.raise_for_status()
+        gateway_order = response.json()
+        status = str(gateway_order.get("order_status") or "")
+        currency = str(gateway_order.get("order_currency") or "")
+        amount = float(gateway_order.get("order_amount", 0))
+        customer_id = str(
+            (gateway_order.get("customer_details") or {}).get("customer_id") or ""
+        )
+        bound_user_id = str(order.get("user_id") or "")
+        expected_amount = float(order.get("expected_amount", SUBSCRIPTION_AMT))
+        if status != "PAID":
+            return jsonify({"status": "ok", "payment_status": status}), 200
+        if (
+            not bound_user_id
+            or currency != "INR"
+            or amount != expected_amount
+            or customer_id != f"a_jent_{bound_user_id}"
+        ):
+            app.logger.warning("Cashfree webhook order validation mismatch")
+            return jsonify({"error": "Payment validation failed"}), 409
+
+        payment_details = gateway_order.get("order_payment_details") or {}
+        payment_id = str(
+            payment_details.get("payment_id")
+            or payment_info.get("cf_payment_id")
+            or order_id
+        )
+        # A repeated payment notification must not re-run activation.
+        processed_ids = order.get("processed_payment_ids") or []
+        if payment_id in processed_ids:
+            return jsonify({"status": "ok", "duplicate": True}), 200
+
+        _activate_subscription(
+            email=order.get("email", ""),
+            name=order.get("name", ""),
+            order_id=order_id,
+            payment_id=payment_id,
+            amount=amount,
+            user_id=bound_user_id,
+            plan=order.get("plan", "monthly"),
+        )
+        order["status"] = "PAID"
+        order["payment_id"] = payment_id
+        order["processed_payment_ids"] = (processed_ids + [payment_id])[-20:]
+        order["payment_webhook_event"] = event_type
+        db.save_order(order)
+        return jsonify({"status": "ok"}), 200
+    except Exception as exc:
+        app.logger.warning("Cashfree webhook processing failed: %s", type(exc).__name__)
+        return jsonify({"error": "Webhook processing failed"}), 502
+
+
 def _is_simulation_allowed() -> bool:
     """Return True if simulated payments are explicitly allowed in the current environment."""
     if IS_PRODUCTION or CASHFREE_ENV == "prod":
