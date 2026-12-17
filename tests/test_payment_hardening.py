@@ -321,7 +321,7 @@ class TestPaymentHardening(unittest.TestCase):
 
             res = self.client.post(
                 "/api/create-order",
-                data=json.dumps({"plan": "monthly", "simulate": True}),
+                data=json.dumps({"plan": "monthly"}),
                 headers={"Content-Type": "application/json", "X-CSRFToken": token},
             )
             self.assertEqual(res.status_code, 502)
