@@ -52,3 +52,43 @@ def test_delete_user_documents_is_safe_when_chroma_is_disabled(monkeypatch):
     monkeypatch.delenv("CHROMA_HOST", raising=False)
     monkeypatch.delenv("CHROMA_PERSIST_DIR", raising=False)
     assert infrastructure.delete_user_documents("user-1", ["resume-skills:res-1"]) is True
+
+
+def test_delete_object_uses_configured_bucket_and_exact_key(monkeypatch):
+    from types import SimpleNamespace
+    calls = []
+    fake_client = SimpleNamespace(
+        delete_object=lambda **kwargs: calls.append(kwargs)
+    )
+    monkeypatch.setenv("S3_BUCKET", "owned-bucket")
+    monkeypatch.setitem(
+        __import__("sys").modules,
+        "boto3",
+        SimpleNamespace(client=lambda *args, **kwargs: fake_client),
+    )
+
+    assert infrastructure.delete_object(
+        "s3://owned-bucket/users/user-1/resumes/res-1/resume.pdf"
+    ) is True
+    assert calls == [{
+        "Bucket": "owned-bucket",
+        "Key": "users/user-1/resumes/res-1/resume.pdf",
+    }]
+
+
+def test_delete_user_documents_scopes_delete_by_user_and_ids(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    calls = []
+    collection = SimpleNamespace(delete=lambda **kwargs: calls.append(kwargs))
+    client = SimpleNamespace(get_or_create_collection=lambda **kwargs: collection)
+    monkeypatch.setenv("CHROMA_PERSIST_DIR", str(tmp_path / "chroma"))
+    monkeypatch.delenv("CHROMA_HOST", raising=False)
+    monkeypatch.setattr(infrastructure, "_chroma_client", lambda: client)
+
+    assert infrastructure.delete_user_documents(
+        "user-1", ["resume-skills:res-1"]
+    ) is True
+    assert calls == [{
+        "ids": ["resume-skills:res-1"],
+        "where": {"user_id": "user-1"},
+    }]
