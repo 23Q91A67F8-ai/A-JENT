@@ -519,8 +519,7 @@ def load_cycle_stats() -> list:
             stats = []
             for doc in _db.cycle_stats.find({}, {'_id': 0}).sort('timestamp', 1):
                 stats.append(doc)
-            if stats:
-                return stats
+            return stats
         except Exception as e:
             _raise_if_mongodb_required('load_cycle_stats', e)
             log.warning(f'[DB] MongoDB load_cycle_stats failed: {e}')
@@ -573,6 +572,7 @@ def save_raw_jobs(jobs_list: list):
         if ops:
             _db.jobs.bulk_write(ops)
     except Exception as e:
+        _raise_if_mongodb_required('save_raw_jobs', e)
         log.warning(f'[DB] MongoDB save_raw_jobs error: {e}')
 
 def get_user_profile(user_id: str = None) -> dict:
@@ -580,8 +580,7 @@ def get_user_profile(user_id: str = None) -> dict:
     if is_mongodb_connected():
         try:
             doc = _db.user_profiles.find_one({'user_id': uid}, {'_id': 0})
-            if doc:
-                return doc
+            return doc if doc else {'user_id': uid}
         except Exception as e:
             _raise_if_mongodb_required('get_user_profile', e)
             log.warning(f'[DB] MongoDB get_user_profile failed: {e}')
@@ -626,8 +625,7 @@ def get_user_settings(user_id: str = None) -> dict:
     if is_mongodb_connected():
         try:
             doc = _db.user_settings.find_one({'user_id': uid}, {'_id': 0})
-            if doc:
-                return doc
+            return doc if doc else {'user_id': uid}
         except Exception as e:
             _raise_if_mongodb_required('get_user_settings', e)
             log.warning(f'[DB] MongoDB get_user_settings failed: {e}')
@@ -672,9 +670,7 @@ def get_order(order_id: str) -> dict | None:
         return None
     if is_mongodb_connected():
         try:
-            doc = _db.orders.find_one({'order_id': order_id}, {'_id': 0})
-            if doc:
-                return doc
+            return _db.orders.find_one({'order_id': order_id}, {'_id': 0})
         except Exception as e:
             _raise_if_mongodb_required('get_order', e)
             log.warning(f'[DB] MongoDB get_order failed: {e}')
@@ -839,13 +835,13 @@ def save_user(user_doc: dict) -> bool:
     return True
 
 def _user_id_exists(user_id: str) -> bool:
-    """Check whether a user_id is already assigned in MongoDB or local storage."""
+    """Check whether a user_id is already assigned in the authoritative store."""
     if is_mongodb_connected():
         try:
-            if _db.users.find_one({'user_id': user_id}, {'_id': 1}):
-                return True
-        except Exception:
-            pass
+            return bool(_db.users.find_one({'user_id': user_id}, {'_id': 1}))
+        except Exception as e:
+            _raise_if_mongodb_required('user_id_exists', e)
+            log.warning('[DB] MongoDB user ID lookup failed: %s', e)
     users = load_users()
     return any(u.get('user_id') == user_id for u in users.values())
 
