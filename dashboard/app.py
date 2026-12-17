@@ -2004,10 +2004,11 @@ def api_delete_resume():
     if fp:
         user_resume_root = (BASE_DIR / "uploads" / "resumes" / uid).resolve()
         candidate = Path(fp).resolve()
-        legacy_shared_paths = {
-            (BASE_DIR / f"resume{ext}").resolve() for ext in ALLOWED_RESUME_EXTS
-        }
-        if candidate in legacy_shared_paths:
+        legacy_shared_root_file = (
+            candidate.parent == BASE_DIR.resolve()
+            and candidate.suffix.lower() in ALLOWED_RESUME_EXTS
+        )
+        if legacy_shared_root_file:
             app.logger.warning("Retaining legacy shared resume file during user deletion")
         else:
             try:
