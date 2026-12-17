@@ -150,8 +150,9 @@ def test_tool_policy_honors_mcp_read_only_annotations():
     unsafe = SimpleNamespace(
         name="remotive_search_jobs",
         inputSchema={"type": "object"},
-        annotations={"readOnlyHint": False, "destructiveHint": True},
+        annotations={"readOnlyHint": False, "destructiveHint": False},
     )
+    monkeypatch.setenv("JOBS_MCP_ALLOWED_TOOLS", "remotive_search_jobs")
     assert mcp._tool_is_allowed(safe, "remotive") is True
     assert mcp._tool_is_allowed(unsafe, "remotive") is False
 
