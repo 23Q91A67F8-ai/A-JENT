@@ -3,7 +3,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from dashboard import app as dashboard_module
+import dashboard.app as dashboard_module
 
 
 def _payload(order_id="order_123"):
