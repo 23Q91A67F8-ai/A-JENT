@@ -572,53 +572,48 @@ def fetch_all_sources(
     unstop_include_hackathons: bool = None,
 ) -> tuple[list, dict]:
     """
-    Fetch enabled MCP job boards plus other APIs, RSS feeds, and browser sources.
-    Supported MCP boards replace their direct HTTP adapters when MCP is enabled.
-    Returns (all_jobs, source_counts).
+    Fetch jobs using the configured acquisition mode.
+
+    When JOBS_MCP_ENABLED=true, MCP is the exclusive acquisition path:
+    no direct public-board HTTP adapters or browser scrapers are invoked.
+    When MCP is disabled, legacy public-source adapters remain available
+    for local compatibility while deployments migrate their MCP catalog.
     """
-    # When MCP is enabled, the supported public platforms are acquired only
-    # through their read-only MCP tools; the legacy HTTP adapters remain a
-    # local compatibility fallback when MCP is disabled.
-    use_mcp = bool(mcp_status()["enabled"])
+    if mcp_status()["enabled"]:
+        jobs, counts = fetch_mcp_jobs()
+        log.info("MCP-only acquisition enabled; direct HTTP and browser sources are disabled.")
+        return jobs, counts
+
     jobs = []
     source_counts = {}
-    if use_mcp:
-        mcp_jobs, mcp_counts = fetch_mcp_jobs()
-        jobs.extend(mcp_jobs)
-        source_counts.update(mcp_counts)
-
     sources = [
         ("RemoteOK", fetch_remoteok),
         ("Arbeitnow", fetch_arbeitnow),
         ("Jobicy", fetch_jobicy),
+        ("Himalayas", fetch_himalayas),
+        ("Remotive", fetch_remotive),
         ("HN Who's Hiring", fetch_hn_whoishiring),
         ("We Work Remotely", fetch_wwr_rss),
         ("LinkedIn", fetch_linkedin_rss),
     ]
-    if not use_mcp:
-        sources.extend([
-            ("Himalayas", fetch_himalayas),
-            ("Remotive", fetch_remotive),
-        ])
     for name, fn in sources:
         fetched = fn()
         source_counts[name] = len(fetched)
         jobs += fetched
-        log.info(f"  {name}: {len(fetched)} listings")
+        log.info("  %s: %s listings", name, len(fetched))
 
     gh_slugs = GREENHOUSE_COMPANY_SLUGS if greenhouse_slugs is None else greenhouse_slugs
-    if gh_slugs and not use_mcp:
+    if gh_slugs:
         fetched = fetch_greenhouse(gh_slugs)
         source_counts["Greenhouse"] = len(fetched)
         jobs += fetched
 
     l_slugs = LEVER_COMPANY_SLUGS if lever_slugs is None else lever_slugs
-    if l_slugs and not use_mcp:
+    if l_slugs:
         fetched = fetch_lever(l_slugs)
         source_counts["Lever"] = len(fetched)
         jobs += fetched
 
-    # Browser-based scrapers (Internshala, Indeed, Unstop)
     b_enabled = BROWSER_ENABLED if browser_enabled is None else browser_enabled
     if b_enabled:
         b_jobs, b_counts = fetch_browser_sources(
