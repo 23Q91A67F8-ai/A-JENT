@@ -173,7 +173,7 @@ def delete_user_documents(user_id: str, ids: list[str]) -> bool:
     try:
         client = _chroma_client()
         collection = client.get_or_create_collection(
-            name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context"),
+            name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context_v2"),
             metadata={"hnsw:space": "cosine"},
         )
         collection.delete(ids=ids, where={"user_id": user_id})
@@ -183,12 +183,49 @@ def delete_user_documents(user_id: str, ids: list[str]) -> bool:
         raise RuntimeError("vector_index_delete_failed") from exc
 
 
+_embedding_model = None
+_embedding_model_name = None
+
+
 def _vectorize(texts: list[str]) -> list[list[float]]:
-    # Stable, local embeddings avoid external model downloads and API calls.
-    from sklearn.feature_extraction.text import HashingVectorizer
-    vectorizer = HashingVectorizer(n_features=384, alternate_sign=False, norm="l2")
-    matrix = vectorizer.transform(texts)
-    return matrix.toarray().astype(float).tolist()
+    """Create normalized semantic embeddings using a pinned local sentence-transformer.
+
+    The embedding model is loaded lazily and cached in each worker process.
+    A dedicated v2 Chroma collection prevents mixing legacy hashing vectors
+    with semantic vectors. Set EMBEDDING_PROVIDER=hashing only for explicit
+    compatibility/testing; production defaults to sentence-transformers.
+    """
+    if not texts:
+        return []
+    provider = os.getenv("EMBEDDING_PROVIDER", "sentence-transformers").strip().lower()
+    if provider == "hashing":
+        from sklearn.feature_extraction.text import HashingVectorizer
+        vectorizer = HashingVectorizer(n_features=384, alternate_sign=False, norm="l2")
+        return vectorizer.transform(texts).toarray().astype(float).tolist()
+    if provider != "sentence-transformers":
+        raise ValueError("unsupported_embedding_provider")
+
+    global _embedding_model, _embedding_model_name
+    model_name = os.getenv(
+        "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
+    ).strip()
+    if not model_name:
+        raise ValueError("embedding_model_not_configured")
+    try:
+        if _embedding_model is None or _embedding_model_name != model_name:
+            from sentence_transformers import SentenceTransformer
+            _embedding_model = SentenceTransformer(model_name)
+            _embedding_model_name = model_name
+        vectors = _embedding_model.encode(
+            [str(item or "") for item in texts],
+            normalize_embeddings=True,
+            convert_to_numpy=True,
+            show_progress_bar=False,
+        )
+        return vectors.astype(float).tolist()
+    except Exception as exc:
+        log.exception("Semantic embedding generation failed")
+        raise RuntimeError("semantic_embedding_generation_failed") from exc
 
 
 def _chroma_client():
