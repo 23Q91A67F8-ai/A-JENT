@@ -256,7 +256,7 @@ def index_user_documents(user_id: str, documents: list[str], ids: list[str],
     try:
         client = _chroma_client()
         collection = client.get_or_create_collection(
-            name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context"),
+            name=_chroma_collection_name(),
             metadata={"hnsw:space": "cosine"},
         )
         clean_meta = []
@@ -281,7 +281,7 @@ def query_user_documents(user_id: str, query: str, limit: int = 5) -> list[dict]
     try:
         client = _chroma_client()
         collection = client.get_or_create_collection(
-            name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context"),
+            name=_chroma_collection_name(),
             metadata={"hnsw:space": "cosine"},
         )
         count = collection.count()
