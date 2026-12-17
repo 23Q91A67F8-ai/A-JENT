@@ -114,6 +114,8 @@ def _tool_is_allowed(tool: Any, provider: str) -> bool:
         if getattr(annotations, "destructiveHint", None) is True:
             return False
 
+    if read_only_hint is False:
+        return False
     # An unannotated tool must be explicitly pinned by an operator-reviewed
     # exact allowlist. Name heuristics alone are not proof of read-only behavior.
     if read_only_hint is not True and name not in configured:
