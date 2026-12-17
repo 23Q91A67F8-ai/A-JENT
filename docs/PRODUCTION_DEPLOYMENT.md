@@ -30,6 +30,7 @@ Set secrets in the hosting provider's secret manager, never in source control:
 - `SESSION_COOKIE_SECURE=true`; serve the entire site over HTTPS.
 - `RATELIMIT_STORAGE_URI` pointing to shared Redis.
 - `MONGODB_URI` pointing to a secured, backed-up database.
+- `MONGODB_REQUIRED=true` so startup fails closed if MongoDB is missing or unavailable.
 - `LLAMA_API_BASE_URL`, `LLAMA_API_KEY`, and `LLAMA_MODEL` for live
   Llama 3.3 inference. Provider must expose OpenAI-compatible Chat Completions.
 - Cashfree production credentials only after sandbox webhook signature,

@@ -273,5 +273,61 @@ class TestDatabaseReliability(unittest.TestCase):
             self.assertEqual(loaded_other, {})
 
 
+class TestMongoStartupPolicy(unittest.TestCase):
+    def test_blank_uri_uses_json_in_local_development(self):
+        from types import SimpleNamespace
+        import os
+        fake_pymongo = SimpleNamespace(
+            MongoClient=lambda *args, **kwargs: self.fail("MongoClient must not be called")
+        )
+        with patch.dict(os.environ, {
+            "MONGODB_URI": "",
+            "MONGODB_REQUIRED": "false",
+            "FLASK_ENV": "development",
+        }, clear=False), patch.dict(sys.modules, {"pymongo": fake_pymongo}):
+            self.assertFalse(db.init_db())
+            self.assertFalse(db.is_mongodb_connected())
+
+    def test_required_mode_rejects_missing_uri(self):
+        with patch.dict(os.environ, {
+            "MONGODB_URI": "",
+            "MONGODB_REQUIRED": "true",
+            "FLASK_ENV": "development",
+        }, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "mongodb_required_but_uri_missing"):
+                db.init_db()
+
+    def test_production_rejects_missing_uri_even_without_flag(self):
+        with patch.dict(os.environ, {
+            "MONGODB_URI": "",
+            "MONGODB_REQUIRED": "false",
+            "FLASK_ENV": "production",
+        }, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "mongodb_required_but_uri_missing"):
+                db.init_db()
+
+    def test_required_mode_rejects_unavailable_database(self):
+        from types import SimpleNamespace
+
+        class UnavailableClient:
+            @property
+            def admin(self):
+                return self
+            def command(self, name):
+                raise OSError("database unavailable")
+
+        fake_pymongo = SimpleNamespace(
+            MongoClient=lambda *args, **kwargs: UnavailableClient()
+        )
+        with patch.dict(os.environ, {
+            "MONGODB_URI": "mongodb://example.invalid/a_jent",
+            "MONGODB_REQUIRED": "true",
+            "FLASK_ENV": "development",
+        }, clear=False), patch.dict(sys.modules, {"pymongo": fake_pymongo}):
+            with self.assertRaisesRegex(RuntimeError, "mongodb_required_but_unavailable"):
+                db.init_db()
+            self.assertFalse(db.is_mongodb_connected())
+
+
 if __name__ == "__main__":
     unittest.main()
