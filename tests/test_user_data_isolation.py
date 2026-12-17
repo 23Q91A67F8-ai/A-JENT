@@ -8,6 +8,7 @@ def _use_local_user_stores(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "SEEN_JOBS_FILE", tmp_path / "seen_jobs.json")
     monkeypatch.setattr(db, "SAVED_JOBS_FILE", tmp_path / "saved_jobs.json")
     monkeypatch.setattr(db, "APPLIED_JOBS_FILE", tmp_path / "applied_jobs.json")
+    monkeypatch.setattr(db, "USERS_FILE", tmp_path / "users.json")
 
 
 def test_seen_jobs_are_isolated_between_users(monkeypatch, tmp_path):
@@ -35,3 +36,17 @@ def test_applied_jobs_are_isolated_between_users(monkeypatch, tmp_path):
 
     assert set(db.load_applied(user_id="user-a")) == {"job-a"}
     assert set(db.load_applied(user_id="user-b")) == {"job-b"}
+
+
+def test_save_user_reports_local_persistence_success(monkeypatch, tmp_path):
+    _use_local_user_stores(monkeypatch, tmp_path)
+    user = {"user_id": "user-a", "email": "a@example.test"}
+    assert db.save_user(user) is True
+    assert db.load_users()["a@example.test"]["user_id"] == "user-a"
+
+
+def test_save_user_reports_failure_when_local_store_cannot_be_written(monkeypatch, tmp_path):
+    _use_local_user_stores(monkeypatch, tmp_path)
+    monkeypatch.setattr(db, "USERS_FILE", tmp_path / "missing" / "users.json")
+    user = {"user_id": "user-a", "email": "a@example.test"}
+    assert db.save_user(user) is False
