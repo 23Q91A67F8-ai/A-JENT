@@ -133,7 +133,7 @@ def test_job_acquisition_uses_mcp_for_supported_platforms_when_enabled():
 
 
 def test_tool_policy_rejects_write_tools_even_when_they_mention_jobs():
-    search = SimpleNamespace(name="remotive_search_jobs", inputSchema={"type": "object"})
+    search = SimpleNamespace(name="remotive_search_jobs", inputSchema={"type": "object"}, annotations={"readOnlyHint": True})
     apply_tool = SimpleNamespace(name="remotive_apply_to_job", inputSchema={"type": "object"})
     delete_tool = SimpleNamespace(name="himalayas_delete_saved_jobs", inputSchema={"type": "object"})
     assert mcp._tool_is_allowed(search, "remotive") is True
@@ -185,4 +185,10 @@ def test_tool_arguments_reject_type_mismatch_and_out_of_enum_values():
 def test_exact_allowlist_cannot_override_destructive_tool_ban(monkeypatch):
     monkeypatch.setenv("JOBS_MCP_ALLOWED_TOOLS", "remotive_apply_to_job")
     tool = SimpleNamespace(name="remotive_apply_to_job", inputSchema={"type": "object"})
+    assert mcp._tool_is_allowed(tool, "remotive") is False
+
+
+def test_unannotated_tool_requires_exact_allowlist(monkeypatch):
+    monkeypatch.delenv("JOBS_MCP_ALLOWED_TOOLS", raising=False)
+    tool = SimpleNamespace(name="remotive_search_jobs", inputSchema={"type": "object"})
     assert mcp._tool_is_allowed(tool, "remotive") is False
