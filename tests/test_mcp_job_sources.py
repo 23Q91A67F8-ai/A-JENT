@@ -193,3 +193,42 @@ def test_unannotated_tool_requires_exact_allowlist(monkeypatch):
     monkeypatch.delenv("JOBS_MCP_ALLOWED_TOOLS", raising=False)
     tool = SimpleNamespace(name="remotive_search_jobs", inputSchema={"type": "object"})
     assert mcp._tool_is_allowed(tool, "remotive") is False
+
+
+def test_mcp_enabled_is_exclusive_and_never_falls_back_to_direct_or_browser_sources():
+    mcp_job = {
+        "id": "mcp_remotive_2",
+        "title": "Data Engineer",
+        "company": "Example",
+        "url": "https://example.test/jobs/2",
+        "location": "India",
+        "description": "Python and SQL",
+        "source": "Remotive (MCP)",
+        "posted_at": "",
+    }
+    with patch.object(job_sources, "mcp_status", return_value={"enabled": True}), \
+         patch.object(job_sources, "fetch_mcp_jobs", return_value=([mcp_job], {"Remotive": 1})), \
+         patch.object(job_sources, "fetch_remoteok") as remoteok, \
+         patch.object(job_sources, "fetch_arbeitnow") as arbeitnow, \
+         patch.object(job_sources, "fetch_jobicy") as jobicy, \
+         patch.object(job_sources, "fetch_himalayas") as himalayas, \
+         patch.object(job_sources, "fetch_remotive") as remotive, \
+         patch.object(job_sources, "fetch_hn_whoishiring") as hn, \
+         patch.object(job_sources, "fetch_wwr_rss") as rss, \
+         patch.object(job_sources, "fetch_linkedin_rss") as linkedin, \
+         patch.object(job_sources, "fetch_greenhouse") as greenhouse, \
+         patch.object(job_sources, "fetch_lever") as lever, \
+         patch.object(job_sources, "fetch_browser_sources") as browser:
+        jobs, counts = job_sources.fetch_all_sources(
+            greenhouse_slugs=["acme"],
+            lever_slugs=["example"],
+            browser_enabled=True,
+        )
+
+    assert jobs == [mcp_job]
+    assert counts == {"Remotive": 1}
+    for adapter in (
+        remoteok, arbeitnow, jobicy, himalayas, remotive, hn, rss,
+        linkedin, greenhouse, lever, browser,
+    ):
+        adapter.assert_not_called()
