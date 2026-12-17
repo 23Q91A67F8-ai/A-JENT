@@ -16,32 +16,52 @@ USER_SETTINGS_FILE = BASE_DIR / 'user_settings.json'
 ORDERS_FILE = BASE_DIR / 'orders.json'
 
 DEFAULT_USER_ID = os.environ.get('DEFAULT_USER_ID', 'default_user')
-MONGODB_URI = os.environ.get('MONGODB_URI', 'mongodb://localhost:27017/a_jent')
+# An empty URI intentionally selects local JSON persistence. Production must
+# explicitly require MongoDB so a database outage cannot silently lose durability.
+MONGODB_URI = os.environ.get('MONGODB_URI', '')
 
 _client = None
 _db = None
 _connected = False
 
+
+def mongodb_required() -> bool:
+    """Return whether startup must fail rather than use local JSON persistence."""
+    required = os.environ.get('MONGODB_REQUIRED', '').strip().lower()
+    if required in {'1', 'true', 'yes', 'on'}:
+        return True
+    return os.environ.get('FLASK_ENV', '').strip().lower() == 'production'
+
+
 def init_db(uri: str = None) -> bool:
     global _client, _db, _connected
-    target_uri = uri or os.environ.get('MONGODB_URI') or MONGODB_URI
+    target_uri = uri if uri is not None else os.environ.get('MONGODB_URI', MONGODB_URI)
     if not target_uri or target_uri.strip() == '':
+        _client = None
+        _db = None
         _connected = False
+        if mongodb_required():
+            raise RuntimeError('mongodb_required_but_uri_missing')
+        log.info('[DB] MongoDB URI not configured. Using local JSON persistence.')
         return False
     try:
         import pymongo
-        _client = pymongo.MongoClient(target_uri, serverSelectionTimeoutMS=2000)
-        _client.admin.command('ping')
-        _db = _client.get_database(default='a_jent')
+        client = pymongo.MongoClient(target_uri, serverSelectionTimeoutMS=5000)
+        client.admin.command('ping')
+        database = client.get_database(default='a_jent')
+        _client = client
+        _db = database
         _connected = True
         log.info(f'[DB] Connected to MongoDB ({_db.name})')
         _setup_indexes()
         return True
     except Exception as e:
-        log.info(f'[DB] MongoDB not connected ({e}). Using JSON file fallback.')
         _client = None
         _db = None
         _connected = False
+        if mongodb_required():
+            raise RuntimeError('mongodb_required_but_unavailable') from e
+        log.warning('[DB] MongoDB unavailable. Using local JSON persistence: %s', e)
         return False
 
 def is_mongodb_connected() -> bool:
