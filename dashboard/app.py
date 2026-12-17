@@ -2063,7 +2063,9 @@ def api_delete_resume():
             user["primary_resume_id"] = None
             user["resume_filename"] = None
             user["resume_text"] = ""
-    db.save_user(user)
+    if not db.save_user(user):
+        app.logger.error("Resume metadata persistence failed after storage cleanup for user %s", uid)
+        return jsonify({"error": "Resume cleanup completed but account metadata could not be saved; retry the deletion."}), 503
 
     log_msg = f"[Primary Resume] User {user.get('email')} removed resume '{target['filename']}'."
     app.logger.info(log_msg)
