@@ -762,11 +762,14 @@ def load_users() -> dict:
             return {}
     return {}
 
-def save_user(user_doc: dict):
+def save_user(user_doc: dict) -> bool:
+    """Persist a user record and report whether the authoritative store accepted it."""
     email = user_doc.get('email')
     if not email:
-        return
-    if is_mongodb_connected():
+        return False
+
+    mongo_enabled = is_mongodb_connected()
+    if mongo_enabled:
         try:
             update_spec = {'$set': user_doc}
             if 'salt' not in user_doc:
@@ -774,13 +777,20 @@ def save_user(user_doc: dict):
             _db.users.update_one({'email': email}, update_spec, upsert=True)
         except Exception as e:
             log.warning(f'[DB] MongoDB save_user error: {e}')
-    users = load_users()
-    users[email] = user_doc
+            return False
+
     try:
+        users = load_users()
+        users[email] = user_doc
         with open(USERS_FILE, 'w', encoding='utf-8') as f:
             json.dump(users, f, indent=2, ensure_ascii=False)
     except Exception as e:
         log.warning(f'[DB] Save users.json error: {e}')
+        # MongoDB is authoritative when configured; a failed local mirror does
+        # not invalidate a successful MongoDB write.
+        return mongo_enabled
+
+    return True
 
 def _user_id_exists(user_id: str) -> bool:
     """Check whether a user_id is already assigned in MongoDB or local storage."""
