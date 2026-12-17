@@ -125,7 +125,7 @@ def test_job_acquisition_uses_mcp_for_supported_platforms_when_enabled():
 
     assert jobs == [mcp_job]
     assert counts["Remotive"] == 1
-    himalays.assert_not_called()
+    himalayas.assert_not_called()
     remotive.assert_not_called()
     greenhouse.assert_not_called()
     lever.assert_not_called()
