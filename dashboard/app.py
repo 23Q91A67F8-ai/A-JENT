@@ -1269,7 +1269,7 @@ def api_payment_success():
                 status == "PAID"
                 and currency == "INR"
                 and amount == expected_amount
-                and (cust_id == f"a_jent_{bound_user_id}" or not cust_id)
+                and cust_id == f"a_jent_{bound_user_id}"
             ):
                 payments = order_data.get("order_payment_details", {})
                 payment_id = str(payments.get("payment_id", order_id))
@@ -1429,30 +1429,37 @@ def api_payment_webhook():
         payment_amount = payment_info.get("payment_amount")
         amount = float(payment_amount) if payment_amount is not None else float(order_info.get("order_amount", SUBSCRIPTION_AMT))
 
+        # Only settle orders created and bound by this application.
+        if not order_id:
+            return jsonify({"status": "error", "message": "Order ID missing"}), 400
         order = db.get_order(order_id)
-        if order:
-            bound_user_id = order.get("user_id")
-            customer_email = order.get("email") or customer_info.get("customer_email", "").strip().lower()
-            customer_name = order.get("name") or customer_info.get("customer_name", "")
-            plan = order.get("plan", "monthly")
-            expected_amount = float(order.get("expected_amount", SUBSCRIPTION_AMT))
+        if not order:
+            return jsonify({"status": "error", "message": "Unknown order"}), 404
+        if order.get("is_simulated"):
+            return jsonify({"status": "error", "message": "Webhook cannot settle simulated orders"}), 400
 
-            if amount != expected_amount:
-                return jsonify({"status": "error", "message": f"Payment amount mismatch: {amount} != {expected_amount}"}), 400
-        else:
-            cust_id = customer_info.get("customer_id", "")
-            bound_user_id = None
-            if cust_id.startswith("a_jent_"):
-                bound_user_id = cust_id[len("a_jent_"):]
-            customer_email = customer_info.get("customer_email", "").strip().lower()
-            customer_name = customer_info.get("customer_name", "")
-            plan = "monthly"
-            if amount != float(SUBSCRIPTION_AMT):
-                return jsonify({"status": "error", "message": "Payment amount mismatch"}), 400
+        bound_user_id = order.get("user_id")
+        customer_email = (order.get("email") or "").strip().lower()
+        customer_name = order.get("name") or ""
+        plan = order.get("plan", "monthly")
+        expected_amount = float(order.get("expected_amount", SUBSCRIPTION_AMT))
+        expected_currency = order.get("currency", "INR")
+        payload_email = (customer_info.get("customer_email") or "").strip().lower()
+        payload_customer_id = (customer_info.get("customer_id") or "").strip()
 
-        if not customer_email:
-            return jsonify({"status": "error", "message": "Customer email missing in webhook payload"}), 400
+        if not bound_user_id or not customer_email:
+            return jsonify({"status": "error", "message": "Order has no bound account"}), 409
+        if expected_currency != "INR" or currency != expected_currency:
+            return jsonify({"status": "error", "message": "Payment currency mismatch"}), 400
+        if amount != expected_amount:
+            return jsonify({"status": "error", "message": "Payment amount mismatch"}), 400
+        if payload_email and payload_email != customer_email:
+            return jsonify({"status": "error", "message": "Customer email mismatch"}), 403
+        if payload_customer_id and payload_customer_id != f"a_jent_{bound_user_id}":
+            return jsonify({"status": "error", "message": "Customer ID mismatch"}), 403
 
+        if order.get("status") == "PAID":
+            return jsonify({"status": "ok", "message": "Payment already processed"})
         _activate_subscription(
             email=customer_email,
             name=customer_name,
