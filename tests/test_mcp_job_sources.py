@@ -180,3 +180,9 @@ def test_tool_arguments_reject_type_mismatch_and_out_of_enum_values():
         "required": ["query"],
     })
     assert mcp._build_tool_arguments(enum_mismatch, "remotive", "python", "India", None) is None
+
+
+def test_exact_allowlist_cannot_override_destructive_tool_ban(monkeypatch):
+    monkeypatch.setenv("JOBS_MCP_ALLOWED_TOOLS", "remotive_apply_to_job")
+    tool = SimpleNamespace(name="remotive_apply_to_job", inputSchema={"type": "object"})
+    assert mcp._tool_is_allowed(tool, "remotive") is False
