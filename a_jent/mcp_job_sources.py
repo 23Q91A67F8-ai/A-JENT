@@ -104,16 +104,20 @@ def _tool_is_allowed(tool: Any, provider: str) -> bool:
         return False
 
     annotations = getattr(tool, "annotations", None)
+    read_only_hint = None
     if isinstance(annotations, dict):
-        if annotations.get("readOnlyHint") is False:
-            return False
+        read_only_hint = annotations.get("readOnlyHint")
         if annotations.get("destructiveHint") is True:
             return False
     elif annotations is not None:
-        if getattr(annotations, "readOnlyHint", None) is False:
-            return False
+        read_only_hint = getattr(annotations, "readOnlyHint", None)
         if getattr(annotations, "destructiveHint", None) is True:
             return False
+
+    # An unannotated tool must be explicitly pinned by an operator-reviewed
+    # exact allowlist. Name heuristics alone are not proof of read-only behavior.
+    if read_only_hint is not True and name not in configured:
+        return False
 
     schema = _tool_schema(tool)
     if schema and schema.get("type", "object") != "object":
