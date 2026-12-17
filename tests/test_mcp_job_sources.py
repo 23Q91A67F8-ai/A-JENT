@@ -129,3 +129,54 @@ def test_job_acquisition_uses_mcp_for_supported_platforms_when_enabled():
     remotive.assert_not_called()
     greenhouse.assert_not_called()
     lever.assert_not_called()
+
+
+
+def test_tool_policy_rejects_write_tools_even_when_they_mention_jobs():
+    search = SimpleNamespace(name="remotive_search_jobs", inputSchema={"type": "object"})
+    apply_tool = SimpleNamespace(name="remotive_apply_to_job", inputSchema={"type": "object"})
+    delete_tool = SimpleNamespace(name="himalayas_delete_saved_jobs", inputSchema={"type": "object"})
+    assert mcp._tool_is_allowed(search, "remotive") is True
+    assert mcp._tool_is_allowed(apply_tool, "remotive") is False
+    assert mcp._tool_is_allowed(delete_tool, "himalayas") is False
+
+
+def test_tool_policy_honors_mcp_read_only_annotations():
+    safe = SimpleNamespace(
+        name="remotive_search_jobs",
+        inputSchema={"type": "object"},
+        annotations={"readOnlyHint": True, "destructiveHint": False},
+    )
+    unsafe = SimpleNamespace(
+        name="remotive_search_jobs",
+        inputSchema={"type": "object"},
+        annotations={"readOnlyHint": False, "destructiveHint": True},
+    )
+    assert mcp._tool_is_allowed(safe, "remotive") is True
+    assert mcp._tool_is_allowed(unsafe, "remotive") is False
+
+
+def test_tool_policy_supports_exact_deployment_allowlist(monkeypatch):
+    tool = SimpleNamespace(name="remotive_search_jobs", inputSchema={"type": "object"})
+    monkeypatch.setenv("JOBS_MCP_ALLOWED_TOOLS", "remotive_search_jobs")
+    assert mcp._tool_is_allowed(tool, "remotive") is True
+    assert mcp._tool_is_allowed(
+        SimpleNamespace(name="remotive_list_jobs", inputSchema={"type": "object"}),
+        "remotive",
+    ) is False
+
+
+def test_tool_arguments_reject_type_mismatch_and_out_of_enum_values():
+    wrong_type = SimpleNamespace(inputSchema={
+        "type": "object",
+        "properties": {"query": {"type": "integer"}},
+        "required": ["query"],
+    })
+    assert mcp._build_tool_arguments(wrong_type, "remotive", "python", "India", None) is None
+
+    enum_mismatch = SimpleNamespace(inputSchema={
+        "type": "object",
+        "properties": {"query": {"type": "string", "enum": ["java"]}},
+        "required": ["query"],
+    })
+    assert mcp._build_tool_arguments(enum_mismatch, "remotive", "python", "India", None) is None
