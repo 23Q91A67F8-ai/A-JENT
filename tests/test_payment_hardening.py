@@ -137,7 +137,7 @@ class TestPaymentHardening(unittest.TestCase):
         token = self._get_csrf_token(self.client)
         res_order = self.client.post(
             "/api/create-order",
-            data=json.dumps({"plan": "monthly"}),
+            data=json.dumps({"plan": "monthly", "simulate": True}),
             headers={"Content-Type": "application/json", "X-CSRFToken": token},
         )
         self.assertEqual(res_order.status_code, 200)
@@ -163,7 +163,7 @@ class TestPaymentHardening(unittest.TestCase):
         # 1st Pay request
         res1 = self.client.post(
             "/api/create-order",
-            data=json.dumps({"plan": "monthly"}),
+            data=json.dumps({"plan": "monthly", "simulate": True}),
             headers={"Content-Type": "application/json", "X-CSRFToken": token},
         )
         self.assertEqual(res1.status_code, 200)
@@ -171,7 +171,7 @@ class TestPaymentHardening(unittest.TestCase):
         # 2nd Pay request
         res2 = self.client.post(
             "/api/create-order",
-            data=json.dumps({"plan": "monthly"}),
+            data=json.dumps({"plan": "monthly", "simulate": True}),
             headers={"Content-Type": "application/json", "X-CSRFToken": token},
         )
         self.assertEqual(res2.status_code, 200)
@@ -179,7 +179,7 @@ class TestPaymentHardening(unittest.TestCase):
         # 3rd Pay request
         res3 = self.client.post(
             "/api/create-order",
-            data=json.dumps({"plan": "monthly"}),
+            data=json.dumps({"plan": "monthly", "simulate": True}),
             headers={"Content-Type": "application/json", "X-CSRFToken": token},
         )
         self.assertEqual(res3.status_code, 200)
@@ -260,7 +260,7 @@ class TestPaymentHardening(unittest.TestCase):
         # /api/create-order
         res_create = self.client.post(
             "/api/create-order",
-            data=json.dumps({"plan": "monthly"}),
+            data=json.dumps({"plan": "monthly", "simulate": True}),
             headers={"Content-Type": "application/json", "X-CSRFToken": token},
         )
         self.assertEqual(res_create.status_code, 401)
@@ -321,7 +321,7 @@ class TestPaymentHardening(unittest.TestCase):
 
             res = self.client.post(
                 "/api/create-order",
-                data=json.dumps({"plan": "monthly"}),
+                data=json.dumps({"plan": "monthly", "simulate": True}),
                 headers={"Content-Type": "application/json", "X-CSRFToken": token},
             )
             self.assertEqual(res.status_code, 502)
@@ -357,7 +357,7 @@ class TestPaymentHardening(unittest.TestCase):
         # User A creates a valid order first
         res_create = self.client.post(
             "/api/create-order",
-            data=json.dumps({"plan": "monthly"}),
+            data=json.dumps({"plan": "monthly", "simulate": True}),
             headers={"Content-Type": "application/json", "X-CSRFToken": token},
         )
         self.assertEqual(res_create.status_code, 200)
@@ -386,7 +386,7 @@ class TestPaymentHardening(unittest.TestCase):
         token_a = self._get_csrf_token(self.client)
         res_create = self.client.post(
             "/api/create-order",
-            data=json.dumps({"plan": "monthly"}),
+            data=json.dumps({"plan": "monthly", "simulate": True}),
             headers={"Content-Type": "application/json", "X-CSRFToken": token_a},
         )
         self.assertEqual(res_create.status_code, 200)
