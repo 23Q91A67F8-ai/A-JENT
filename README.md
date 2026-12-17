@@ -1,8 +1,8 @@
 # A-Jent
 
-An autonomous job and internship exploration tool that discovers fresh
-listings, scores them against a resume, and sends matching opportunities to
-your preferred notification channel.
+An AI-assisted job and internship discovery application. Public job acquisition
+runs through configured read-only MCP tools; Python services handle resume
+processing, deterministic matching, persistence, and notifications.
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)
 ![Flask](https://img.shields.io/badge/Dashboard-Flask-000000.svg)
@@ -10,10 +10,11 @@ your preferred notification channel.
 
 ## Executive Summary
 
-A-Jent runs scheduled searches against public job sources and ATS endpoints.
-It extracts resume text, calculates local TF-IDF cosine similarity, filters
-results by seniority and location, deduplicates previously seen listings, and
-delivers new matches through email, Zapier, Telegram, or Discord.
+A-Jent uses a controlled hybrid-agent architecture. When the MCP integration
+is configured, public job listings are acquired only through approved,
+read-only MCP tools. The application extracts resume text locally, calculates
+deterministic match scores, applies seniority/location filters, deduplicates
+listings, and delivers matches through configured notification channels.
 
 ## System Architecture — Six-Layer Hybrid Agent Architecture
 
@@ -160,28 +161,31 @@ flowchart TB
 
 ## Feature Highlights
 
-- Public-source discovery for remote, internship, entry-level, and junior roles.
+- MCP-only public job discovery when a supported read-only MCP server is configured.
 - Resume-aware matching without requiring an external AI API key.
 - Duplicate suppression so the same listing is not repeatedly delivered.
 - Optional company tracking through Greenhouse and Lever endpoints.
 - Multiple notification backends with direct Gmail fallback.
 - Flask dashboard for reviewing agent activity and persisted job data.
 
-## Why Not LinkedIn / Indeed
+## Public job acquisition: MCP-only
 
-Both require a login to see full search results and explicitly forbid
-automated scraping in their Terms of Service. There's no keyless,
-ToS-compliant way to hit either continuously — this is a hard line, not a
-missing feature. If you get official access later (Indeed Publisher API,
-LinkedIn Talent Solutions), those use real API keys and slot in as one more
-`fetch_*` function each, same pattern as the ones already here.
+The application pipeline does not call public job-board HTTP APIs, RSS feeds,
+or browser scrapers. It uses the configured MCP server and only invokes tools
+that pass the read-only policy in `a_jent/mcp_job_sources.py`. If MCP is
+disabled, misconfigured, or unavailable, discovery returns no listings rather
+than silently switching to direct API calls or scraping.
 
-What's included instead casts a genuinely wide net: RemoteOK, Arbeitnow,
-Jobicy, and Himalayas are all general job boards with public JSON APIs.
-Greenhouse and Lever are the two most common ATS platforms — thousands of
-companies host their real career pages there with a public, unauthenticated
-JSON endpoint (not scraping — it's the intended public interface), so you
-can track specific companies you care about directly.
+The current MCP adapter recognizes provider metadata for Remotive, Himalayas,
+Greenhouse, Lever, and Ashby. Actual availability depends on which tools the
+configured MCP server advertises, their read-only annotations (or an
+operator-reviewed exact tool allowlist), and the configured company slugs for
+ATS boards. This is not yet proof that every public job platform has an MCP
+server or that every provider is connected. Do not treat a provider as live
+until its MCP tool is discovered and a real query is successfully tested.
+
+Legacy source adapter functions remain in the codebase for compatibility and
+unit testing, but the main job acquisition pipeline does not invoke them.
 
 ## Tech Stack
 
