@@ -318,7 +318,7 @@ class TestMongoStartupPolicy(unittest.TestCase):
         with patch.dict(os.environ, {"MONGODB_REQUIRED": "true", "FLASK_ENV": "development"}, clear=False), \
              patch.object(db, "_connected", True), patch.object(db, "_db", mock_db):
             with self.assertRaisesRegex(RuntimeError, "mongodb_operation_failed:load_seen"):
-                db.load_seen(self.test_user_1)
+                db.load_seen("usr_test_rel_user_1")
 
     def test_required_mode_does_not_write_json_after_mongodb_write_error(self):
         from tempfile import TemporaryDirectory
@@ -330,7 +330,7 @@ class TestMongoStartupPolicy(unittest.TestCase):
                  patch.object(db, "_connected", True), patch.object(db, "_db", mock_db), \
                  patch.object(db, "SEEN_JOBS_FILE", json_path):
                 with self.assertRaisesRegex(RuntimeError, "mongodb_operation_failed:save_seen"):
-                    db.save_seen({"job-1": {"title": "Test"}}, self.test_user_1)
+                    db.save_seen({"job-1": {"title": "Test"}}, "usr_test_rel_user_1")
             self.assertFalse(json_path.exists())
 
     def test_required_mode_rejects_unavailable_database(self):
@@ -353,7 +353,8 @@ class TestMongoStartupPolicy(unittest.TestCase):
         }, clear=False), patch.dict(sys.modules, {"pymongo": fake_pymongo}):
             with self.assertRaisesRegex(RuntimeError, "mongodb_required_but_unavailable"):
                 db.init_db()
-            self.assertFalse(db.is_mongodb_connected())
+            with self.assertRaisesRegex(RuntimeError, "mongodb_required_but_not_connected"):
+                db.is_mongodb_connected()
 
 
 if __name__ == "__main__":
