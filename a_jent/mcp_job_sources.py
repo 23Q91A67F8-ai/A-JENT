@@ -85,6 +85,14 @@ def _tool_is_allowed(tool: Any, provider: str) -> bool:
         return False
 
     # Deployments may pin exact server tool names after reviewing the provider catalog.
+    tokens = {part for part in re.split(r"[^a-z0-9]+", name.lower()) if part}
+    # The exact allowlist narrows discovery; it can never override write-action bans.
+    if tokens.intersection({
+        "delete", "remove", "create", "update", "apply", "application",
+        "save", "track", "submit", "send", "write", "edit", "purchase",
+    }):
+        return False
+
     configured = {
         item.strip() for item in os.getenv("JOBS_MCP_ALLOWED_TOOLS", "").split(",")
         if item.strip()
@@ -92,15 +100,8 @@ def _tool_is_allowed(tool: Any, provider: str) -> bool:
     if configured:
         if name not in configured:
             return False
-    else:
-        tokens = {part for part in re.split(r"[^a-z0-9]+", name.lower()) if part}
-        if not tokens.intersection({"search", "list", "jobs", "postings"}):
-            return False
-        if tokens.intersection({
-            "delete", "remove", "create", "update", "apply", "application",
-            "save", "track", "submit", "send", "write", "edit", "purchase",
-        }):
-            return False
+    elif not tokens.intersection({"search", "list", "jobs", "postings"}):
+        return False
 
     annotations = getattr(tool, "annotations", None)
     if isinstance(annotations, dict):
