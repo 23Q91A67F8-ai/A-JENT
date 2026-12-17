@@ -138,6 +138,51 @@ def download_object(uri: str, destination_path: str) -> str:
         raise RuntimeError("object_storage_download_failed") from exc
 
 
+def delete_object(uri: str) -> bool:
+    """Delete an object from the configured bucket after validating its URI."""
+    if not uri or not uri.startswith("s3://"):
+        raise ValueError("invalid_object_storage_uri")
+    bucket_and_key = uri[5:]
+    bucket, separator, key = bucket_and_key.partition("/")
+    configured_bucket = os.getenv("S3_BUCKET")
+    if not separator or not bucket or not key:
+        raise ValueError("invalid_object_storage_uri")
+    if not configured_bucket:
+        raise RuntimeError("object_storage_not_configured")
+    if bucket != configured_bucket:
+        raise ValueError("object_storage_bucket_mismatch")
+    try:
+        import boto3
+        boto3.client(
+            "s3",
+            endpoint_url=os.getenv("S3_ENDPOINT_URL") or None,
+            region_name=os.getenv("AWS_REGION", "us-east-1"),
+        ).delete_object(Bucket=bucket, Key=key)
+        return True
+    except Exception as exc:
+        log.exception("S3 object deletion failed")
+        raise RuntimeError("object_storage_delete_failed") from exc
+
+
+def delete_user_documents(user_id: str, ids: list[str]) -> bool:
+    """Delete only the specified vector IDs belonging to the authenticated user."""
+    if not user_id or not ids:
+        return True
+    if not (os.getenv("CHROMA_HOST") or os.getenv("CHROMA_PERSIST_DIR")):
+        return True
+    try:
+        client = _chroma_client()
+        collection = client.get_or_create_collection(
+            name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context"),
+            metadata={"hnsw:space": "cosine"},
+        )
+        collection.delete(ids=ids, where={"user_id": user_id})
+        return True
+    except Exception as exc:
+        log.exception("Chroma user-document deletion failed")
+        raise RuntimeError("vector_index_delete_failed") from exc
+
+
 def _vectorize(texts: list[str]) -> list[list[float]]:
     # Stable, local embeddings avoid external model downloads and API calls.
     from sklearn.feature_extraction.text import HashingVectorizer
