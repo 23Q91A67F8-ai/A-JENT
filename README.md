@@ -501,13 +501,14 @@ filtering, deduplication, TF-IDF/cosine scoring, persistence, and notifications.
 6. Restart A-JENT and check /api/ai/health for the non-secret MCP configuration
    status.
 
-When JOBS_MCP_ENABLED=true, A-JENT uses MCP for the supported five providers
-instead of calling their legacy direct HTTP adapters. If MCP is disabled, the
-existing local source adapters remain available. If MCP is enabled but its
-credentials or provider tools are unavailable, those five MCP sources return
-no listings rather than silently switching back to direct HTTP calls. The
-integration sends only the configured job query, location, board slugs, and
-result limit; it does not send resume text, account identifiers, or passwords.
+The active job-acquisition pipeline is MCP-only. When MCP is disabled,
+it returns no public listings; when MCP is enabled but credentials or compatible
+read-only tools are unavailable, it also returns no MCP listings. Legacy direct
+HTTP adapters remain in the repository for compatibility but are not invoked
+by the active acquisition pipeline. The system does not silently switch to
+direct HTTP, RSS, or browser scraping. The integration sends only the configured
+job query, location, board slugs, and result limit; it does not send resume text,
+account identifiers, or passwords.
 The current pack does not provide LinkedIn, Indeed, or Naukri search.
 
 The provider's available tools and rate limits can change. A provider is only
