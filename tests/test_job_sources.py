@@ -26,42 +26,31 @@ import job_search_agent
 
 class TestJobSources(unittest.TestCase):
     def test_fetch_all_sources_return_contract_and_shape(self):
-        """fetch_all_sources() returns a tuple of (jobs: list, source_counts: dict)."""
+        """The application acquisition pipeline returns MCP jobs only."""
         sample_job = {
-            "id": "mock_1",
+            "id": "mcp_remotive_1",
             "title": "Software Engineer Intern",
             "company": "TestCorp",
             "url": "https://example.com/job/1",
             "location": "Remote",
             "description": "Building cool things",
-            "source": "MockSource",
+            "source": "Remotive (MCP)",
             "posted_at": "2026-10-01",
         }
-
-        with patch("a_jent.job_sources.fetch_remoteok", return_value=[sample_job]), \
-             patch("a_jent.job_sources.fetch_arbeitnow", return_value=[]), \
-             patch("a_jent.job_sources.fetch_jobicy", return_value=[]), \
-             patch("a_jent.job_sources.fetch_himalayas", return_value=[]), \
-             patch("a_jent.job_sources.fetch_remotive", return_value=[]), \
-             patch("a_jent.job_sources.fetch_hn_whoishiring", return_value=[]), \
-             patch("a_jent.job_sources.fetch_wwr_rss", return_value=[]), \
-             patch("a_jent.job_sources.fetch_linkedin_rss", return_value=[]), \
-             patch("a_jent.job_sources.fetch_browser_sources", return_value=([], {})):
-
-            res = job_sources.fetch_all_sources(
-                greenhouse_slugs=[],
-                lever_slugs=[],
-                browser_enabled=False,
-            )
-
-            self.assertIsInstance(res, tuple)
-            self.assertEqual(len(res), 2)
-            jobs, source_counts = res
-            self.assertIsInstance(jobs, list)
-            self.assertIsInstance(source_counts, dict)
-            self.assertEqual(len(jobs), 1)
-            self.assertEqual(jobs[0]["title"], "Software Engineer Intern")
-            self.assertEqual(source_counts.get("RemoteOK"), 1)
+        with patch("a_jent.job_sources.mcp_status", return_value={"enabled": True, "configured": True}), \
+             patch("a_jent.job_sources.fetch_mcp_jobs", return_value=([sample_job], {"Remotive": 1})) as fetch_mcp, \
+             patch("a_jent.job_sources.fetch_remoteok") as remoteok, \
+             patch("a_jent.job_sources.fetch_arbeitnow") as arbeitnow, \
+             patch("a_jent.job_sources.fetch_jobicy") as jobicy, \
+             patch("a_jent.job_sources.fetch_browser_sources") as browser:
+            jobs, counts = job_sources.fetch_all_sources(browser_enabled=True)
+        self.assertEqual(jobs, [sample_job])
+        self.assertEqual(counts, {"Remotive": 1})
+        fetch_mcp.assert_called_once()
+        remoteok.assert_not_called()
+        arbeitnow.assert_not_called()
+        jobicy.assert_not_called()
+        browser.assert_not_called()
 
     def test_source_fetchers_produce_expected_job_fields(self):
         """Individual source fetchers parse and produce the standard job dictionary format."""
@@ -177,35 +166,34 @@ class TestJobSources(unittest.TestCase):
             self.assertEqual(lever_jobs[0]["id"], "lever_lever-2002")
             self.assertEqual(lever_jobs[0]["source"], "Lever (netflix)")
 
-    def test_source_configuration_controls_optional_sources(self):
-        """Greenhouse and Lever sources are fetched when slugs are provided and omitted when empty."""
-        with patch("a_jent.job_sources.fetch_greenhouse", return_value=[{"id": "gh_1"}]) as mock_gh, \
-             patch("a_jent.job_sources.fetch_lever", return_value=[{"id": "lev_1"}]) as mock_lev, \
-             patch("a_jent.job_sources._safe_get", return_value=None):
-
-            # Call with slugs
+    def test_mcp_disabled_never_falls_back_to_public_http_sources(self):
+        """No direct API/RSS/browser fallback is allowed when MCP is disabled."""
+        with patch("a_jent.job_sources.mcp_status", return_value={"enabled": False}), \
+             patch("a_jent.job_sources.fetch_mcp_jobs") as fetch_mcp, \
+             patch("a_jent.job_sources.fetch_remoteok") as remoteok, \
+             patch("a_jent.job_sources.fetch_arbeitnow") as arbeitnow, \
+             patch("a_jent.job_sources.fetch_jobicy") as jobicy, \
+             patch("a_jent.job_sources.fetch_himalayas") as himalayas, \
+             patch("a_jent.job_sources.fetch_remotive") as remotive, \
+             patch("a_jent.job_sources.fetch_hn_whoishiring") as hn, \
+             patch("a_jent.job_sources.fetch_wwr_rss") as rss, \
+             patch("a_jent.job_sources.fetch_linkedin_rss") as linkedin, \
+             patch("a_jent.job_sources.fetch_greenhouse") as greenhouse, \
+             patch("a_jent.job_sources.fetch_lever") as lever, \
+             patch("a_jent.job_sources.fetch_browser_sources") as browser:
             jobs, counts = job_sources.fetch_all_sources(
                 greenhouse_slugs=["company_a"],
                 lever_slugs=["company_b"],
-                browser_enabled=False,
+                browser_enabled=True,
             )
-            mock_gh.assert_called_once_with(["company_a"])
-            mock_lev.assert_called_once_with(["company_b"])
-            self.assertIn("Greenhouse", counts)
-            self.assertIn("Lever", counts)
-
-            # Call without slugs
-            mock_gh.reset_mock()
-            mock_lev.reset_mock()
-            jobs2, counts2 = job_sources.fetch_all_sources(
-                greenhouse_slugs=[],
-                lever_slugs=[],
-                browser_enabled=False,
-            )
-            mock_gh.assert_not_called()
-            mock_lev.assert_not_called()
-            self.assertNotIn("Greenhouse", counts2)
-            self.assertNotIn("Lever", counts2)
+        self.assertEqual(jobs, [])
+        self.assertEqual(counts, {})
+        fetch_mcp.assert_not_called()
+        for adapter in (
+            remoteok, arbeitnow, jobicy, himalayas, remotive, hn, rss,
+            linkedin, greenhouse, lever, browser,
+        ):
+            adapter.assert_not_called()
 
     def test_browser_sources_remain_disabled_when_browser_enabled_false(self):
         """When BROWSER_ENABLED=false, fetch_browser_sources() exits early without invoking Playwright."""
