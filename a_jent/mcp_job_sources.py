@@ -286,6 +286,7 @@ async def _query_mcp_server(endpoint: str, token: str, query: str, location: str
             chosen: dict[str, Any] = {}
             for tool in tools:
                 provider = _tool_provider(tool)
+                name = str(getattr(tool, "name", "") or "").lower()
                 if not provider or not _tool_is_allowed(tool, provider):
                     continue
                 current = chosen.get(provider)
