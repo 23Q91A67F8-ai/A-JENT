@@ -29,6 +29,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import db
+import dashboard.app as dashboard_module
 from dashboard.app import app, limiter, SUBSCRIPTIONS_FILE, CASHFREE_SECRET, _activate_subscription
 
 
@@ -41,6 +42,23 @@ class TestPaymentHardening(unittest.TestCase):
     def setUp(self):
         limiter.reset()
         self.client = app.test_client()
+        # Payment webhook contract tests use a deterministic Cashfree test
+        # gateway response; no external network call is made.
+        self._cashfree_patches = [
+            patch.object(dashboard_module, "CASHFREE_APP_ID", "test-app-id"),
+            patch.object(
+                dashboard_module,
+                "CASHFREE_SECRET",
+                CASHFREE_SECRET or "test_secret_key_123",
+            ),
+            patch.object(
+                dashboard_module._requests,
+                "get",
+                side_effect=self._mock_cashfree_order,
+            ),
+        ]
+        for active_patch in self._cashfree_patches:
+            active_patch.start()
         # Backup subscriptions file if present
         self._backup_subs = None
         if SUBSCRIPTIONS_FILE.exists():
@@ -50,12 +68,35 @@ class TestPaymentHardening(unittest.TestCase):
                 pass
 
     def tearDown(self):
+        for active_patch in reversed(getattr(self, "_cashfree_patches", [])):
+            active_patch.stop()
         limiter.reset()
         if self._backup_subs is not None:
             try:
                 SUBSCRIPTIONS_FILE.write_text(self._backup_subs, encoding="utf-8")
             except Exception:
                 pass
+
+
+    def _mock_cashfree_order(self, url, **kwargs):
+        order_id = str(url).rstrip("/").split("/")[-1]
+        order = db.get_order(order_id)
+        if not order:
+            response_data = {}
+        else:
+            response_data = {
+                "order_status": "PAID",
+                "order_currency": "INR",
+                "order_amount": float(order.get("expected_amount", 75.0)),
+                "customer_details": {
+                    "customer_id": f"a_jent_{order.get('user_id', '')}"
+                },
+                "order_payment_details": {},
+            }
+        response = MagicMock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = response_data
+        return response
 
     def _get_csrf_token(self, client):
         res = client.get("/api/csrf-token")
