@@ -158,3 +158,10 @@ def test_delete_user_documents_scopes_delete_by_user_and_ids(monkeypatch, tmp_pa
         "ids": ["resume-skills:res-1"],
         "where": {"user_id": "user-1"},
     }]
+
+
+def test_semantic_collection_is_always_versioned(monkeypatch):
+    monkeypatch.setenv("CHROMA_COLLECTION", "a_jent_user_context")
+    assert infrastructure._chroma_collection_name() == "a_jent_user_context_v2"
+    monkeypatch.setenv("CHROMA_COLLECTION", "custom_context_v2")
+    assert infrastructure._chroma_collection_name() == "custom_context_v2"
