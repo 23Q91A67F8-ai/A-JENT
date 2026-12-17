@@ -433,11 +433,17 @@ pip install -r requirements-architecture.txt
 
 Optional infrastructure settings:
 
+For Upstash, configure both connection types when using both cache and Celery:
+- `REDIS_URL=rediss://default:...@<database-host>:6379` uses TLS and is the Redis-protocol connection for Celery and distributed locks.
+- `UPSTASH_REDIS_REST_URL=https://<database-host>` and `UPSTASH_REDIS_REST_TOKEN` enable REST-backed cache GET/SET operations and a REST PING health check. REST credentials cannot replace the Redis-protocol broker URL.
+- Never commit either credential. Rotate any credential that has been pasted into chat, logs, screenshots, or source control.
+
 | Variable | Purpose |
 |---|---|
 | `MONGODB_URI` | Existing MongoDB connection; also enables best-effort chat history persistence |
-| `REDIS_URL` | Optional Redis connection |
-| `CELERY_BROKER_URL` | Celery task broker |
+| `REDIS_URL` | Redis protocol URL (use `rediss://` for Upstash TLS); required for Celery broker, result backend, and distributed locks |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Optional Upstash REST credentials for cache GET/SET and health checks; not a Celery broker |
+| `CELERY_BROKER_URL` | Celery task broker; defaults to `REDIS_URL` |
 | `CELERY_RESULT_BACKEND` | Celery task result backend |
 | `CHROMA_PERSIST_DIR` | Optional local ChromaDB persistence directory |
 | `S3_BUCKET` | Optional S3-compatible object-storage bucket |
