@@ -78,8 +78,50 @@ def _tool_schema(tool: Any) -> dict[str, Any]:
     return schema if isinstance(schema, dict) else {}
 
 
+def _tool_is_allowed(tool: Any, provider: str) -> bool:
+    """Apply a read-only tool policy; discovery metadata is never authorization."""
+    name = str(getattr(tool, "name", "") or "").strip()
+    if not name or provider not in PROVIDERS:
+        return False
+
+    # Deployments may pin exact server tool names after reviewing the provider catalog.
+    configured = {
+        item.strip() for item in os.getenv("JOBS_MCP_ALLOWED_TOOLS", "").split(",")
+        if item.strip()
+    }
+    if configured:
+        if name not in configured:
+            return False
+    else:
+        tokens = {part for part in re.split(r"[^a-z0-9]+", name.lower()) if part}
+        if not tokens.intersection({"search", "list", "jobs", "postings"}):
+            return False
+        if tokens.intersection({
+            "delete", "remove", "create", "update", "apply", "application",
+            "save", "track", "submit", "send", "write", "edit", "purchase",
+        }):
+            return False
+
+    annotations = getattr(tool, "annotations", None)
+    if isinstance(annotations, dict):
+        if annotations.get("readOnlyHint") is False:
+            return False
+        if annotations.get("destructiveHint") is True:
+            return False
+    elif annotations is not None:
+        if getattr(annotations, "readOnlyHint", None) is False:
+            return False
+        if getattr(annotations, "destructiveHint", None) is True:
+            return False
+
+    schema = _tool_schema(tool)
+    if schema and schema.get("type", "object") != "object":
+        return False
+    return True
+
+
 def _build_tool_arguments(tool: Any, provider: str, query: str, location: str, slug: str | None) -> dict[str, Any] | None:
-    """Build arguments only from advertised schema fields; skip unknown required inputs."""
+    """Build type-compatible arguments only from advertised, bounded schema fields."""
     schema = _tool_schema(tool)
     properties = schema.get("properties") or {}
     required = schema.get("required") or []
@@ -88,23 +130,31 @@ def _build_tool_arguments(tool: Any, provider: str, query: str, location: str, s
 
     args: dict[str, Any] = {}
     for raw_key, definition in properties.items():
+        if not isinstance(definition, dict):
+            continue
         key = str(raw_key).lower()
-        if any(part in key for part in QUERY_KEYS):
-            args[raw_key] = query
-        elif any(part in key for part in LOCATION_KEYS):
-            args[raw_key] = location
-        elif any(part in key for part in LIMIT_KEYS):
+        value = None
+        if any(part in key for part in QUERY_KEYS) and definition.get("type") in (None, "string"):
+            value = query[:500]
+        elif any(part in key for part in LOCATION_KEYS) and definition.get("type") in (None, "string"):
+            value = location[:200]
+        elif any(part in key for part in LIMIT_KEYS) and definition.get("type") in (None, "integer", "number"):
             try:
                 result_limit = int(os.getenv("JOBS_MCP_RESULT_LIMIT", "50"))
             except (TypeError, ValueError):
                 result_limit = 50
-            args[raw_key] = max(1, min(result_limit, 100))
-        elif key in {"page", "offset"}:
-            args[raw_key] = 1 if key == "page" else 0
-        elif slug and any(part in key for part in BOARD_KEYS):
-            args[raw_key] = slug
+            value = max(1, min(result_limit, 100))
+        elif key in {"page", "offset"} and definition.get("type") in (None, "integer", "number"):
+            value = 1 if key == "page" else 0
+        elif slug and any(part in key for part in BOARD_KEYS) and definition.get("type") in (None, "string"):
+            value = slug[:200]
+        if value is not None:
+            enum = definition.get("enum")
+            if isinstance(enum, list) and value not in enum:
+                return None
+            args[raw_key] = value
 
-    if any(key not in args for key in required):
+    if any(not isinstance(key, str) or key not in args for key in required):
         return None
     if provider in BOARD_PROVIDERS and slug is None and any(
         any(part in str(key).lower() for part in BOARD_KEYS) for key in required
@@ -235,10 +285,7 @@ async def _query_mcp_server(endpoint: str, token: str, query: str, location: str
             chosen: dict[str, Any] = {}
             for tool in tools:
                 provider = _tool_provider(tool)
-                name = str(getattr(tool, "name", "") or "").lower()
-                if not provider or not any(verb in name for verb in SEARCH_VERBS):
-                    continue
-                if any(blocked in name for blocked in ("delete", "create", "update", "apply", "save", "track")):
+                if not provider or not _tool_is_allowed(tool, provider):
                     continue
                 current = chosen.get(provider)
                 if current is None or ("search" in name and "search" not in str(getattr(current, "name", "")).lower()):
@@ -260,11 +307,13 @@ async def _query_mcp_server(endpoint: str, token: str, query: str, location: str
                         if getattr(result, "isError", False):
                             log.warning("MCP job tool returned an error: %s", tool.name)
                             continue
-                        for record in _result_records(result):
+                        for record in _result_records(result)[:100]:
                             normalized = normalize_mcp_job(record, provider)
                             if normalized:
                                 jobs.append(normalized)
                                 counts[PROVIDERS[provider]] += 1
+                                if counts[PROVIDERS[provider]] >= 100:
+                                    break
                     except Exception as exc:
                         log.warning("MCP job tool failed (%s): %s", tool.name, type(exc).__name__)
             return jobs, counts
