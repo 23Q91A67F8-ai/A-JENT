@@ -165,3 +165,50 @@ def test_semantic_collection_is_always_versioned(monkeypatch):
     assert infrastructure._chroma_collection_name() == "a_jent_user_context_v2"
     monkeypatch.setenv("CHROMA_COLLECTION", "custom_context_v2")
     assert infrastructure._chroma_collection_name() == "custom_context_v2"
+
+
+
+def test_upstash_rest_cache_fallback(monkeypatch):
+    import json
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://example.upstash.io")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "test-token")
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, result):
+            self.result = result
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"result": self.result}
+
+    def post(url, **kwargs):
+        calls.append((url, kwargs))
+        command = kwargs["json"]
+        if command[0] == "SET":
+            return FakeResponse("OK")
+        if command[0] == "GET":
+            return FakeResponse(json.dumps({"cached": True}))
+        if command[0] == "PING":
+            return FakeResponse("PONG")
+        raise AssertionError("unexpected Redis REST command")
+
+    monkeypatch.setitem(sys.modules, "requests", SimpleNamespace(post=post))
+    assert infrastructure.cache_set("cache:key", {"cached": True}, ttl_seconds=45)
+    assert infrastructure.cache_get("cache:key") == {"cached": True}
+    assert infrastructure._upstash_rest_command("PING") == "PONG"
+    assert calls[0][1]["json"] == ["SET", "cache:key", '{"cached": true}', "EX", 45]
+    assert calls[0][1]["headers"]["Authorization"] == "Bearer test-token"
+
+
+def test_upstash_rest_is_not_used_for_distributed_locks(monkeypatch):
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://example.upstash.io")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "test-token")
+    # REST credentials enable cache operations, but do not masquerade as a
+    # Redis-protocol broker/lock connection.
+    assert infrastructure.acquire_lock("test-lock", "token") is True
