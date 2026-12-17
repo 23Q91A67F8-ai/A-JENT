@@ -32,28 +32,61 @@ def _redis_client():
         return None
 
 
-def cache_get(key: str):
-    client = _redis_client()
-    if not client:
+
+def _upstash_rest_command(*command):
+    """Execute one Upstash Redis REST command; never log credentials or URLs."""
+    url = os.getenv("UPSTASH_REDIS_REST_URL", "").rstrip("/")
+    token = os.getenv("UPSTASH_REDIS_REST_TOKEN", "")
+    if not url or not token:
         return None
     try:
-        value = client.get(key)
-        return json.loads(value) if value else None
+        import requests
+        response = requests.post(
+            url,
+            headers={"Authorization": f"Bearer {token}"},
+            json=list(command),
+            timeout=3,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if isinstance(payload, dict) and payload.get("error"):
+            raise RuntimeError("upstash_redis_command_failed")
+        return payload.get("result") if isinstance(payload, dict) else None
     except Exception as exc:
-        log.warning("Redis cache read failed: %s", exc)
+        log.warning("Upstash REST command failed: %s", type(exc).__name__)
         return None
+
+
+def cache_get(key: str):
+    client = _redis_client()
+    if client:
+        try:
+            value = client.get(key)
+            return json.loads(value) if value else None
+        except Exception as exc:
+            log.warning("Redis cache read failed: %s", type(exc).__name__)
+            return None
+    value = _upstash_rest_command("GET", key)
+    if value is None:
+        return None
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return value
 
 
 def cache_set(key: str, value: Any, ttl_seconds: int = 300) -> bool:
+    encoded = json.dumps(value, default=str)
     client = _redis_client()
-    if not client:
-        return False
-    try:
-        client.setex(key, ttl_seconds, json.dumps(value, default=str))
-        return True
-    except Exception as exc:
-        log.warning("Redis cache write failed: %s", exc)
-        return False
+    if client:
+        try:
+            client.setex(key, ttl_seconds, encoded)
+            return True
+        except Exception as exc:
+            log.warning("Redis cache write failed: %s", type(exc).__name__)
+            return False
+    result = _upstash_rest_command("SET", key, encoded, "EX", max(1, int(ttl_seconds)))
+    return result == "OK"
 
 
 def acquire_lock(key: str, token: str, ttl_seconds: int = 3600) -> bool:
@@ -173,7 +206,7 @@ def delete_user_documents(user_id: str, ids: list[str]) -> bool:
     try:
         client = _chroma_client()
         collection = client.get_or_create_collection(
-            name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context"),
+            name=_chroma_collection_name(),
             metadata={"hnsw:space": "cosine"},
         )
         collection.delete(ids=ids, where={"user_id": user_id})
@@ -183,12 +216,57 @@ def delete_user_documents(user_id: str, ids: list[str]) -> bool:
         raise RuntimeError("vector_index_delete_failed") from exc
 
 
+_embedding_model = None
+_embedding_model_name = None
+
+
 def _vectorize(texts: list[str]) -> list[list[float]]:
-    # Stable, local embeddings avoid external model downloads and API calls.
-    from sklearn.feature_extraction.text import HashingVectorizer
-    vectorizer = HashingVectorizer(n_features=384, alternate_sign=False, norm="l2")
-    matrix = vectorizer.transform(texts)
-    return matrix.toarray().astype(float).tolist()
+    """Create normalized semantic embeddings using a pinned local sentence-transformer.
+
+    The embedding model is loaded lazily and cached in each worker process.
+    A dedicated v2 Chroma collection prevents mixing legacy hashing vectors
+    with semantic vectors. Set EMBEDDING_PROVIDER=hashing only for explicit
+    compatibility/testing; production defaults to sentence-transformers.
+    """
+    if not texts:
+        return []
+    provider = os.getenv("EMBEDDING_PROVIDER", "sentence-transformers").strip().lower()
+    if provider == "hashing":
+        from sklearn.feature_extraction.text import HashingVectorizer
+        vectorizer = HashingVectorizer(n_features=384, alternate_sign=False, norm="l2")
+        return vectorizer.transform(texts).toarray().astype(float).tolist()
+    if provider != "sentence-transformers":
+        raise ValueError("unsupported_embedding_provider")
+
+    global _embedding_model, _embedding_model_name
+    model_name = os.getenv(
+        "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
+    ).strip()
+    if not model_name:
+        raise ValueError("embedding_model_not_configured")
+    try:
+        if _embedding_model is None or _embedding_model_name != model_name:
+            from sentence_transformers import SentenceTransformer
+            _embedding_model = SentenceTransformer(model_name)
+            _embedding_model_name = model_name
+        vectors = _embedding_model.encode(
+            [str(item or "") for item in texts],
+            normalize_embeddings=True,
+            convert_to_numpy=True,
+            show_progress_bar=False,
+        )
+        return vectors.astype(float).tolist()
+    except Exception as exc:
+        log.exception("Semantic embedding generation failed")
+        raise RuntimeError("semantic_embedding_generation_failed") from exc
+
+
+def _chroma_collection_name() -> str:
+    """Keep semantic vectors isolated from every legacy collection."""
+    configured = os.getenv("CHROMA_COLLECTION", "a_jent_user_context").strip()
+    if not configured:
+        configured = "a_jent_user_context"
+    return configured if configured.endswith("_v2") else configured + "_v2"
 
 
 def _chroma_client():
@@ -211,7 +289,7 @@ def index_user_documents(user_id: str, documents: list[str], ids: list[str],
     try:
         client = _chroma_client()
         collection = client.get_or_create_collection(
-            name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context"),
+            name=_chroma_collection_name(),
             metadata={"hnsw:space": "cosine"},
         )
         clean_meta = []
@@ -236,7 +314,7 @@ def query_user_documents(user_id: str, query: str, limit: int = 5) -> list[dict]
     try:
         client = _chroma_client()
         collection = client.get_or_create_collection(
-            name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context"),
+            name=_chroma_collection_name(),
             metadata={"hnsw:space": "cosine"},
         )
         count = collection.count()
@@ -261,10 +339,13 @@ def query_user_documents(user_id: str, query: str, limit: int = 5) -> list[dict]
 
 
 def service_health() -> dict:
-    status = {"redis": "disabled", "celery": "disabled", "chromadb": "disabled",
-              "object_storage": "disabled"}
+    status = {"redis": "disabled", "redis_rest": "disabled", "celery": "disabled",
+              "chromadb": "disabled", "object_storage": "disabled"}
     if os.getenv("REDIS_URL"):
         status["redis"] = "ready" if _redis_client() else "unavailable"
+    if os.getenv("UPSTASH_REDIS_REST_URL") or os.getenv("UPSTASH_REDIS_REST_TOKEN"):
+        ping = _upstash_rest_command("PING")
+        status["redis_rest"] = "ready" if ping == "PONG" else "unavailable"
     if os.getenv("CELERY_BROKER_URL") or os.getenv("REDIS_URL"):
         try:
             from celery_app import celery_app

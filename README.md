@@ -433,11 +433,17 @@ pip install -r requirements-architecture.txt
 
 Optional infrastructure settings:
 
+For Upstash, configure both connection types when using both cache and Celery:
+- `REDIS_URL=rediss://default:...@<database-host>:6379` uses TLS and is the Redis-protocol connection for Celery and distributed locks.
+- `UPSTASH_REDIS_REST_URL=https://<database-host>` and `UPSTASH_REDIS_REST_TOKEN` enable REST-backed cache GET/SET operations and a REST PING health check. REST credentials cannot replace the Redis-protocol broker URL.
+- Never commit either credential. Rotate any credential that has been pasted into chat, logs, screenshots, or source control.
+
 | Variable | Purpose |
 |---|---|
 | `MONGODB_URI` | Existing MongoDB connection; also enables best-effort chat history persistence |
-| `REDIS_URL` | Optional Redis connection |
-| `CELERY_BROKER_URL` | Celery task broker |
+| `REDIS_URL` | Redis protocol URL (use `rediss://` for Upstash TLS); required for Celery broker, result backend, and distributed locks |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Optional Upstash REST credentials for cache GET/SET and health checks; not a Celery broker |
+| `CELERY_BROKER_URL` | Celery task broker; defaults to `REDIS_URL` |
 | `CELERY_RESULT_BACKEND` | Celery task result backend |
 | `CHROMA_PERSIST_DIR` | Optional local ChromaDB persistence directory |
 | `S3_BUCKET` | Optional S3-compatible object-storage bucket |
@@ -507,3 +513,20 @@ The current pack does not provide LinkedIn, Indeed, or Naukri search.
 The provider's available tools and rate limits can change. A provider is only
 considered connected after its tools are discovered and a live search succeeds.
 JOBS_MCP_ENABLED=true alone does not prove a working provider connection.
+
+
+## Semantic retrieval
+
+When ChromaDB is configured, A-JENT now uses the local
+`sentence-transformers/all-MiniLM-L6-v2` model for normalized semantic
+embeddings by default. The model is loaded lazily and cached per worker.
+The first use may download model files; pre-cache the model in production
+images or worker volumes before accepting user traffic.
+
+The semantic index uses the versioned collection
+`a_jent_user_context_v2` so legacy hashing vectors are never mixed with
+sentence-transformer vectors. Existing resume/context documents must be
+re-indexed into this collection before semantic retrieval is considered
+fully migrated. Set `EMBEDDING_PROVIDER=hashing` only for explicit
+compatibility/testing; production should keep the semantic default.
+

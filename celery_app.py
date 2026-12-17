@@ -25,6 +25,13 @@ if Celery and broker:
         task_acks_late=True,
         worker_prefetch_multiplier=1,
         task_reject_on_worker_lost=True,
+        task_soft_time_limit=1800,
+        task_time_limit=1860,
+        task_default_retry_delay=30,
+        broker_connection_retry_on_startup=True,
+        broker_connection_max_retries=5,
+        broker_transport_options={"visibility_timeout": 7200},
+        task_publish_retry=True,
         result_expires=3600,
         timezone="UTC",
         enable_utc=True,
@@ -34,7 +41,7 @@ if Celery and broker:
     def health_check():
         return {"status": "ok", "service": "a-jent-worker"}
 
-    @celery_app.task(name="a_jent.run_user_job_search", bind=True, max_retries=2)
+    @celery_app.task(name="a_jent.run_user_job_search", bind=True, max_retries=3)
     def run_user_job_search(self, user_id: str, dry_run: bool = False, lock_token: str = ""):
         """Run the existing Python-owned acquisition/matching pipeline for one user."""
         from a_jent.infrastructure import release_lock
@@ -59,7 +66,8 @@ if Celery and broker:
         except Exception as exc:
             if self.request.retries >= self.max_retries and lock_token:
                 release_lock(lock_key, lock_token)
-            raise self.retry(exc=exc, countdown=30 * (self.request.retries + 1))
+            retry_delay = min(300, 30 * (2 ** self.request.retries))
+            raise self.retry(exc=exc, countdown=retry_delay)
         finally:
             if succeeded and lock_token:
                 release_lock(lock_key, lock_token)
