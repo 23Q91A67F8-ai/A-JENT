@@ -191,11 +191,11 @@ unit testing, but the main job acquisition pipeline does not invoke them.
 
 | Component | Technology | Purpose |
 | :--- | :--- | :--- |
-| Agent | Python | Scheduling, fetching, scoring, and notifications |
+| Agent | Cloud Llama 3.3 + Python task planner and specialist routing | Natural-language planning and explanations; Python owns all data access and workflow execution |
 | Matching | scikit-learn TF-IDF and cosine similarity | Resume-to-listing relevance |
 | Dashboard | Flask, HTML, CSS, JavaScript | Local monitoring and review |
-| Persistence | MongoDB with JSON fallback state | Users, subscriptions, and seen jobs |
-| Browser automation | Playwright | Optional source-specific workflows |
+| Persistence | MongoDB (required in production) with JSON fallback for local development | Users, subscriptions, resumes metadata, and seen jobs |
+| Background work | Celery + Redis (opt-in) | Distributed job-search tasks and per-user coordination |\n| Semantic retrieval | ChromaDB + sentence-transformers (opt-in) | User-scoped resume-skill retrieval; hashing is explicit fallback only |\n| Object storage | S3-compatible storage (opt-in) | Private resume object storage when configured |\n| Legacy source adapters | HTTP/RSS/Playwright functions | Retained for compatibility/tests; not called by the active MCP-only acquisition pipeline |
 
 ## Setup and Run
 
