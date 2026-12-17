@@ -173,7 +173,7 @@ def delete_user_documents(user_id: str, ids: list[str]) -> bool:
     try:
         client = _chroma_client()
         collection = client.get_or_create_collection(
-            name=os.getenv("CHROMA_COLLECTION", "a_jent_user_context_v2"),
+            name=_chroma_collection_name(),
             metadata={"hnsw:space": "cosine"},
         )
         collection.delete(ids=ids, where={"user_id": user_id})
@@ -226,6 +226,14 @@ def _vectorize(texts: list[str]) -> list[list[float]]:
     except Exception as exc:
         log.exception("Semantic embedding generation failed")
         raise RuntimeError("semantic_embedding_generation_failed") from exc
+
+
+def _chroma_collection_name() -> str:
+    """Keep semantic vectors isolated from every legacy collection."""
+    configured = os.getenv("CHROMA_COLLECTION", "a_jent_user_context").strip()
+    if not configured:
+        configured = "a_jent_user_context"
+    return configured if configured.endswith("_v2") else configured + "_v2"
 
 
 def _chroma_client():
