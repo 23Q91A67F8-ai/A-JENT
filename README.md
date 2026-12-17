@@ -469,6 +469,9 @@ implementation changes.
 
 ## Public job-platform MCP integration
 
+The gateway applies a read-only policy to discovered tools: tool names with write/action verbs are rejected, MCP destructive annotations are rejected, and input values are built only from compatible advertised schema fields. Tools must explicitly declare `readOnlyHint=true` or be pinned by an operator-reviewed exact-name allowlist in `JOBS_MCP_ALLOWED_TOOLS`; name heuristics alone are not treated as proof of read-only behavior. Tool discovery is not treated as permission to execute arbitrary tools.
+
+
 A-JENT can acquire listings from the supported public job platforms through
 Model Context Protocol (MCP) tools. The MCP adapter discovers tools from the
 configured server at runtime and only calls read-only job search/list tools

@@ -1992,15 +1992,63 @@ def api_delete_resume():
     if not target:
         return jsonify({"error": "Resume not found."}), 404
 
+    uid = _get_current_user_id()
+    if not uid:
+        return jsonify({"error": "Authentication required"}), 401
+
+    # Validate every storage target before performing any destructive operation.
+    # Legacy shared BASE_DIR/resume.* paths are intentionally retained: they are
+    # not isolated per user and must never be unlinked by an account-level action.
+    local_candidate = None
+    fp = target.get("file_path")
+    if fp:
+        user_resume_root = (BASE_DIR / "uploads" / "resumes" / uid).resolve()
+        candidate = Path(fp).resolve()
+        legacy_shared_root_file = (
+            candidate.parent == BASE_DIR.resolve()
+            and candidate.suffix.lower() in ALLOWED_RESUME_EXTS
+        )
+        if legacy_shared_root_file:
+            app.logger.warning("Retaining legacy shared resume file during user deletion")
+        else:
+            try:
+                candidate.relative_to(user_resume_root)
+            except ValueError:
+                app.logger.warning("Skipped resume path outside user storage boundary")
+                return jsonify({"error": "Resume storage path is outside the user boundary."}), 409
+            local_candidate = candidate
+
+    object_uri = target.get("object_storage_uri")
+    if object_uri:
+        expected_prefix = f"users/{uid}/resumes/{target_id}/"
+        bucket_and_key = object_uri[5:] if object_uri.startswith("s3://") else ""
+        bucket, separator, key = bucket_and_key.partition("/")
+        if not separator or not key.startswith(expected_prefix):
+            return jsonify({"error": "Resume object key is outside the user boundary."}), 409
+        try:
+            from a_jent.infrastructure import delete_object
+            delete_object(object_uri)
+        except (ValueError, RuntimeError):
+            app.logger.exception("S3 resume cleanup failed for user %s", uid)
+            return jsonify({"error": "Cloud resume cleanup failed; the resume record was retained for retry."}), 503
+
+    try:
+        from a_jent.infrastructure import delete_user_documents
+        delete_user_documents(uid, [f"resume-skills:{target_id}"])
+    except RuntimeError:
+        app.logger.exception("Vector resume cleanup failed for user %s", uid)
+        return jsonify({"error": "Resume search-index cleanup failed; the resume record was retained for retry."}), 503
+
+    if local_candidate is not None:
+        try:
+            if local_candidate.exists():
+                local_candidate.unlink()
+        except OSError:
+            app.logger.exception("Local resume deletion failed for user %s", uid)
+            return jsonify({"error": "Resume file could not be deleted; the resume record was retained for retry."}), 500
+
     was_primary = target.get("is_primary", False)
     user["resumes"] = [r for r in resumes if r.get("id") != target_id]
-
-    fp = target.get("file_path")
-    if fp and os.path.exists(fp):
-        try:
-            os.remove(fp)
-        except Exception:
-            pass
 
     if was_primary:
         if user["resumes"]:
@@ -2015,15 +2063,9 @@ def api_delete_resume():
             user["primary_resume_id"] = None
             user["resume_filename"] = None
             user["resume_text"] = ""
-            for ext in ALLOWED_RESUME_EXTS:
-                old_p = BASE_DIR / f"resume{ext}"
-                if old_p.exists():
-                    try:
-                        old_p.unlink()
-                    except Exception:
-                        pass
-
-    db.save_user(user)
+    if not db.save_user(user):
+        app.logger.error("Resume metadata persistence failed after storage cleanup for user %s", uid)
+        return jsonify({"error": "Resume cleanup completed but account metadata could not be saved; retry the deletion."}), 503
 
     log_msg = f"[Primary Resume] User {user.get('email')} removed resume '{target['filename']}'."
     app.logger.info(log_msg)
