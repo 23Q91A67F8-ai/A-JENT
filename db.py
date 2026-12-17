@@ -64,8 +64,17 @@ def init_db(uri: str = None) -> bool:
         log.warning('[DB] MongoDB unavailable. Using local JSON persistence: %s', e)
         return False
 
+def _raise_if_mongodb_required(operation: str, error: Exception):
+    """Fail closed when MongoDB is the configured authoritative store."""
+    if mongodb_required():
+        raise RuntimeError(f'mongodb_operation_failed:{operation}') from error
+
+
 def is_mongodb_connected() -> bool:
-    return _connected and _db is not None
+    connected = _connected and _db is not None
+    if mongodb_required() and not connected:
+        raise RuntimeError('mongodb_required_but_not_connected')
+    return connected
 
 def _setup_indexes():
     if not _connected or _db is None:
@@ -81,6 +90,7 @@ def _setup_indexes():
         _db.orders.create_index('order_id', unique=True)
         _db.users.create_index('user_id', unique=True, sparse=True)
     except Exception as e:
+        _raise_if_mongodb_required('create_indexes', e)
         log.warning(f'[DB] Error creating index: {e}')
 
 init_db()
@@ -104,6 +114,7 @@ def load_seen(user_id: str = None) -> dict:
                     }
             return seen_dict
         except Exception as e:
+            _raise_if_mongodb_required('load_seen', e)
             log.warning(f'[DB] MongoDB load_seen failed: {e}')
     if SEEN_JOBS_FILE.exists():
         try:
@@ -156,6 +167,7 @@ def save_seen(seen_dict: dict, user_id: str = None):
             if ops:
                 _db.seen_jobs.bulk_write(ops)
         except Exception as e:
+            _raise_if_mongodb_required('save_seen', e)
             log.warning(f'[DB] MongoDB save_seen error: {e}')
     try:
         existing = {}
@@ -201,6 +213,7 @@ def load_applied(user_id: str = None) -> dict:
                     }
             return applied
         except Exception as e:
+            _raise_if_mongodb_required('load_applied', e)
             log.warning(f'[DB] MongoDB load_applied failed: {e}')
     if APPLIED_JOBS_FILE.exists():
         try:
@@ -246,6 +259,7 @@ def save_applied(data: dict, user_id: str = None):
             if ops:
                 _db.applied_jobs.bulk_write(ops)
         except Exception as e:
+            _raise_if_mongodb_required('save_applied', e)
             log.warning(f'[DB] MongoDB save_applied error: {e}')
     try:
         existing = {}
@@ -395,6 +409,7 @@ def load_saved(user_id: str = None) -> dict:
                     }
             return saved
         except Exception as e:
+            _raise_if_mongodb_required('load_saved', e)
             log.warning(f'[DB] MongoDB load_saved failed: {e}')
     if SAVED_JOBS_FILE.exists():
         try:
@@ -439,6 +454,7 @@ def save_saved(data: dict, user_id: str = None):
             if ops:
                 _db.saved_jobs.bulk_write(ops)
         except Exception as e:
+            _raise_if_mongodb_required('save_saved', e)
             log.warning(f'[DB] MongoDB save_saved error: {e}')
     try:
         existing = {}
@@ -506,6 +522,7 @@ def load_cycle_stats() -> list:
             if stats:
                 return stats
         except Exception as e:
+            _raise_if_mongodb_required('load_cycle_stats', e)
             log.warning(f'[DB] MongoDB load_cycle_stats failed: {e}')
     if CYCLE_STATS_FILE.exists():
         try:
@@ -522,6 +539,7 @@ def save_cycle_stats(stats: list):
                 latest = stats[-1]
                 _db.cycle_stats.update_one({'timestamp': latest.get('timestamp')}, {'$set': latest}, upsert=True)
         except Exception as e:
+            _raise_if_mongodb_required('save_cycle_stats', e)
             log.warning(f'[DB] MongoDB save_cycle_stats error: {e}')
     LOG_DIR.mkdir(exist_ok=True)
     try:
@@ -565,6 +583,7 @@ def get_user_profile(user_id: str = None) -> dict:
             if doc:
                 return doc
         except Exception as e:
+            _raise_if_mongodb_required('get_user_profile', e)
             log.warning(f'[DB] MongoDB get_user_profile failed: {e}')
     if USER_PROFILES_FILE.exists():
         try:
@@ -584,6 +603,7 @@ def save_user_profile(profile_data: dict, user_id: str = None):
         try:
             _db.user_profiles.update_one({'user_id': uid}, {'$set': profile_data}, upsert=True)
         except Exception as e:
+            _raise_if_mongodb_required('save_user_profile', e)
             log.warning(f'[DB] MongoDB save_user_profile error: {e}')
     try:
         profiles = {}
@@ -609,6 +629,7 @@ def get_user_settings(user_id: str = None) -> dict:
             if doc:
                 return doc
         except Exception as e:
+            _raise_if_mongodb_required('get_user_settings', e)
             log.warning(f'[DB] MongoDB get_user_settings failed: {e}')
     if USER_SETTINGS_FILE.exists():
         try:
@@ -628,6 +649,7 @@ def save_user_settings(settings_data: dict, user_id: str = None):
         try:
             _db.user_settings.update_one({'user_id': uid}, {'$set': settings_data}, upsert=True)
         except Exception as e:
+            _raise_if_mongodb_required('save_user_settings', e)
             log.warning(f'[DB] MongoDB save_user_settings error: {e}')
     try:
         settings = {}
@@ -654,6 +676,7 @@ def get_order(order_id: str) -> dict | None:
             if doc:
                 return doc
         except Exception as e:
+            _raise_if_mongodb_required('get_order', e)
             log.warning(f'[DB] MongoDB get_order failed: {e}')
     if ORDERS_FILE.exists():
         try:
@@ -674,6 +697,7 @@ def save_order(order_doc: dict):
         try:
             _db.orders.update_one({'order_id': order_id}, {'$set': order_doc}, upsert=True)
         except Exception as e:
+            _raise_if_mongodb_required('save_order', e)
             log.warning(f'[DB] MongoDB save_order error: {e}')
     try:
         orders = {}
@@ -773,6 +797,7 @@ def load_users() -> dict:
                 users[doc['email']] = doc
             return users
         except Exception as e:
+            _raise_if_mongodb_required('load_users', e)
             log.warning(f'[DB] MongoDB load_users failed: {e}')
     if USERS_FILE.exists():
         try:
@@ -796,6 +821,7 @@ def save_user(user_doc: dict) -> bool:
                 update_spec['$unset'] = {'salt': ''}
             _db.users.update_one({'email': email}, update_spec, upsert=True)
         except Exception as e:
+            _raise_if_mongodb_required('save_user', e)
             log.warning(f'[DB] MongoDB save_user error: {e}')
             return False
 
