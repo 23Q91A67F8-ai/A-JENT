@@ -1081,7 +1081,10 @@ def api_payment_webhook():
     valid, reason = verify_cashfree_signature(raw_body, request.headers, CASHFREE_SECRET)
     if not valid:
         app.logger.warning("Rejected Cashfree webhook: %s", reason)
-        return jsonify({"error": "Invalid webhook signature"}), 401
+        return jsonify({
+            "status": "error",
+            "message": f"Webhook signature verification failed: {reason}",
+        }), 400
 
     try:
         payload = json.loads(raw_body.decode("utf-8") or "{}")
@@ -1105,12 +1108,47 @@ def api_payment_webhook():
         # signed event without an order identifier is acknowledged but ignored.
         return jsonify({"status": "ok"}), 200
 
+    # Validate signed event fields as well as the server-side order record.
+    # This rejects inconsistent currency/amount events before gateway lookup.
+    event_payment_status = str(payment_info.get("payment_status") or "").upper()
+    if event_payment_status and event_payment_status not in {"SUCCESS", "PAID"}:
+        return jsonify({"status": "ok", "payment_status": event_payment_status}), 200
+    event_currency = str(
+        payment_info.get("payment_currency")
+        or order_info.get("order_currency")
+        or "INR"
+    ).upper()
+    if event_currency != "INR":
+        return jsonify({
+            "status": "error",
+            "message": "Unsupported currency: " + event_currency,
+        }), 400
+
+    event_amount = payment_info.get("payment_amount")
+    if event_amount is not None:
+        try:
+            if float(event_amount) <= 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            return jsonify({"status": "error", "message": "Invalid payment amount"}), 400
+
     order = db.get_order(order_id)
     if not order:
         app.logger.warning("Cashfree webhook references unknown order")
         return jsonify({"error": "Unknown order"}), 404
     if order.get("status") == "PAID":
         return jsonify({"status": "ok", "duplicate": True}), 200
+
+    if event_amount is not None:
+        try:
+            expected_event_amount = float(order.get("expected_amount", SUBSCRIPTION_AMT))
+            if float(event_amount) != expected_event_amount:
+                return jsonify({
+                    "status": "error",
+                    "message": "Payment amount mismatch",
+                }), 400
+        except (TypeError, ValueError):
+            return jsonify({"status": "error", "message": "Invalid payment amount"}), 400
 
     # Never trust the webhook body as the payment source of truth. Confirm
     # the order directly with Cashfree before changing subscription state.
